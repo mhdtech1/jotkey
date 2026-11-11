@@ -15,6 +15,8 @@ try {
   Invoke-WebRequest "https://github.com/$Repo/releases/download/$($release.tag_name)/jotkey.zip" -OutFile $zip -UseBasicParsing
   $src = Join-Path $tmp 'x'
   Expand-Archive $zip -DestinationPath $src -Force
+  if (-not (Test-Path (Join-Path $src 'manifest.json'))) { $src = Join-Path $src 'jotkey' }  # releases keep files in a "jotkey" folder
+  if (-not (Test-Path (Join-Path $src 'manifest.json'))) { throw 'Downloaded zip has no manifest.json' }
   # Copy everything except manifest.json first, so Chrome never reloads onto half-copied files.
   Get-ChildItem $src -Recurse -File | Where-Object { $_.FullName -ne (Join-Path $src 'manifest.json') } | ForEach-Object {
     $dest = Join-Path $Dir $_.FullName.Substring($src.Length + 1)

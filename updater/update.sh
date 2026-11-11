@@ -29,8 +29,11 @@ curl -fsSL -o "$tmp/jotkey.zip" "$WEB/$REPO/releases/download/$tag/jotkey.zip"
 mkdir "$tmp/x"
 unzip -q -o "$tmp/jotkey.zip" -d "$tmp/x"
 # Copy everything except manifest.json first, so Chrome never reloads onto half-copied files.
-mv "$tmp/x/manifest.json" "$tmp/manifest.json"
-cp -R "$tmp/x/." "$DIR/"
+src="$tmp/x"
+[ -f "$src/manifest.json" ] || src="$tmp/x/jotkey"   # releases keep files in a "jotkey" folder
+[ -f "$src/manifest.json" ] || { echo "Downloaded zip has no manifest.json" >&2; exit 1; }
+mv "$src/manifest.json" "$tmp/manifest.json"
+cp -R "$src/." "$DIR/"
 cp "$tmp/manifest.json" "$DIR/manifest.json"
 chmod +x "$DIR/updater/"*.sh 2>/dev/null || true
 echo "Updated Jotkey $current -> $latest"

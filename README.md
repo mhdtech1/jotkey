@@ -3,9 +3,11 @@
 Type a shortcut like `/sig` in any text box and it expands into a snippet. Snippets can contain fill-in forms, dates, formulas, conditionals, your clipboard, page info and keyboard automation.
 
 ## Install
-1. Download `jotkey.zip` from the [latest release](https://github.com/mhdtech1/jotkey/releases/latest) and unzip it somewhere permanent, such as `C:\Users\you\jotkey` or `~/jotkey`. On a Mac, avoid Desktop, Documents and Downloads.
+1. Download `jotkey.zip` from the [latest release](https://github.com/mhdtech1/jotkey/releases/latest) and unzip it somewhere permanent, such as `C:\Users\you` or your home folder. It contains a `jotkey` folder. On a Mac, avoid Desktop, Documents and Downloads.
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick the unzipped folder.
+3. Click **Load unpacked** and pick that `jotkey` folder (the one containing `manifest.json`).
+
+**Updating by hand:** on Jotkey's card in `chrome://extensions`, click **Details** and note the **Loaded from** folder. Copy the new files into that exact folder, replacing the old ones, then click the reload icon on the card. Don't click Remove: removing the extension deletes your snippets.
 
 ## Automatic updates (free)
 Chrome only auto-updates extensions from the Chrome Web Store. For this free, self-hosted copy, a tiny script does the job instead:

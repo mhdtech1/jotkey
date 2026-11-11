@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Builds dist/jotkey-<version>.zip containing only the files the extension needs.
+# Builds dist/jotkey-<version>.zip. Files sit inside a top-level "jotkey" folder, so unzipping a new
+# version the same way as before overwrites the same folder Chrome loads from.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION=$(node -p "require('./manifest.json').version")
-mkdir -p dist
+rm -rf dist/stage && mkdir -p dist/stage/jotkey
+cp -R manifest.json background.js offscreen.html offscreen.js options.html options.css options.js popup.html popup.css popup.js src icons updater README.md dist/stage/jotkey/
 OUT="dist/jotkey-$VERSION.zip"
 rm -f "$OUT"
-zip -qr "$OUT" manifest.json background.js offscreen.html offscreen.js options.html options.css options.js popup.html popup.css popup.js src icons updater README.md
+(cd dist/stage && zip -qr "../jotkey-$VERSION.zip" jotkey)
+rm -rf dist/stage
 echo "$OUT"
