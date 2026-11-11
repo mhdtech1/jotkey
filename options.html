@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jotkey Dashboard</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><img src="icons/icon48.png" alt=""><span>Jotkey</span></div>
+      <div class="side-search"><input id="search" type="search" placeholder="Search snippets…" data-sb-ignore spellcheck="false"></div>
+      <div class="side-actions">
+        <button id="newSnippet" class="btn primary">+ New snippet</button>
+        <button id="newFolder" class="btn icon" title="New folder">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M10 4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2h6zm2 7v2h-2v2h2v2h2v-2h2v-2h-2v-2h-2z"/></svg>
+        </button>
+      </div>
+      <nav id="tree" class="tree" aria-label="Folders and snippets"></nav>
+      <div class="side-nav">
+        <button class="nav" data-view="stats">📈 <span>Stats</span></button>
+        <button class="nav" data-view="io">⇅ <span>Import / Export</span></button>
+        <button class="nav" data-view="help">📘 <span>Command reference</span></button>
+        <button class="nav" data-view="settings">⚙ <span>Settings</span></button>
+      </div>
+    </aside>
+    <main id="main" class="main"></main>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="src/storage.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/formui.js"></script>
+  <script src="src/importer.js"></script>
+  <script src="src/content.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

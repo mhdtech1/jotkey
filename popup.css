@@ -1,0 +1,42 @@
+:root { --bg:#fff; --text:#1d2130; --muted:#6b7185; --faint:#9aa0b2; --line:#e4e6ee; --accent:#5b61f0; --accent-soft:#eef0ff; --accent-text:#4349d6; --field:#f6f7fb; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#1a1d28; --text:#e6e8f0; --muted:#a0a6ba; --faint:#737a90; --line:#2a2e3e; --accent:#7479ff; --accent-soft:#262a4f; --accent-text:#aeb2ff; --field:#141722; color-scheme: dark; } }
+:root[data-theme="dark"] { --bg:#1a1d28; --text:#e6e8f0; --muted:#a0a6ba; --faint:#737a90; --line:#2a2e3e; --accent:#7479ff; --accent-soft:#262a4f; --accent-text:#aeb2ff; --field:#141722; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { width: 380px; margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button, input { font: inherit; color: inherit; }
+header, footer { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+header { border-bottom: 1px solid var(--line); font-size: 15px; }
+header img { border-radius: 5px; }
+footer { border-top: 1px solid var(--line); }
+.grow { flex: 1; }
+.search { padding: 10px 12px 6px; }
+.search input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); outline: none; }
+.search input:focus { border-color: var(--accent); }
+.list { max-height: 360px; overflow: auto; padding: 4px 6px 8px; }
+.item { display: grid; grid-template-columns: 1fr auto auto; gap: 0 8px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+.item:hover, .item.active { background: var(--accent-soft); }
+.item .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .sc { font: 11.5px ui-monospace, Menlo, monospace; color: var(--accent-text); }
+.item .pv { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .cp { border: 0; background: none; cursor: pointer; color: var(--faint); padding: 2px 4px; border-radius: 4px; font-size: 12px; }
+.item .cp:hover { color: var(--text); background: var(--line); }
+.empty { color: var(--faint); text-align: center; padding: 24px; }
+.note { margin: 0 12px 8px; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); }
+.btn { border: 1px solid var(--line); background: var(--bg); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.link { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 2px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link:hover { color: var(--text); }
+.switch { position: relative; width: 36px; height: 20px; display: inline-block; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch span { position: absolute; inset: 0; background: var(--line); border-radius: 20px; cursor: pointer; transition: .15s; }
+.switch span::before { content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::before { transform: translateX(16px); }
+.status { display: flex; gap: 8px; align-items: flex-start; margin: 10px 12px 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; background: var(--field); color: var(--muted); }
+.status.ok::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #1f9d55; }
+.status.bad { background: #fff4e0; color: #7a5a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .status.bad { background: #3a3120; color: #f0d48a; } }
+:root[data-theme="dark"] .status.bad { background: #3a3120; color: #f0d48a; }
+.status button { font: inherit; border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+.update { margin: 10px 12px 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); font-size: 12.5px; }
+.update a { color: inherit; font-weight: 600; }

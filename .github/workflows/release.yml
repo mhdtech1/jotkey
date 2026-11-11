@@ -1,0 +1,33 @@
+# Push a tag like v1.0.4 (matching manifest.json "version") to publish a release.
+# Installs with the updater (updater/) download it automatically and Jotkey reloads itself;
+# other installs see a "new version" badge with a download link.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tag must match manifest version
+        run: |
+          V=$(node -p "require('./manifest.json').version")
+          if [ "v$V" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME does not match manifest version $V"; exit 1; fi
+      - run: node test/engine.test.js
+      - run: node test/importer.test.js
+      - name: Build zip
+        id: build
+        run: echo "zip=$(./scripts/build.sh)" >> "$GITHUB_OUTPUT"
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp "${{ steps.build.outputs.zip }}" dist/jotkey.zip
+          gh release create "$GITHUB_REF_NAME" "${{ steps.build.outputs.zip }}" dist/jotkey.zip \
+            --title "Jotkey $GITHUB_REF_NAME" --generate-notes

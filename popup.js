@@ -1,0 +1,158 @@
+/* Toolbar popup: search, insert, copy, per-site toggle. */
+(async function () {
+  'use strict';
+  const E = SB.Engine, Store = SB.Store;
+  const $ = (s) => document.querySelector(s);
+  const data = await Store.loadAll();
+  const testTab = new URLSearchParams(location.search).get('tabId'); // lets the dashboard/tests inspect a specific tab
+  const [tab] = testTab ? [await chrome.tabs.get(+testTab)] : await chrome.tabs.query({ active: true, currentWindow: true });
+  let host = '';
+  try { const u = new URL(tab.url); if (/^https?:|^file:/.test(u.protocol)) host = u.hostname || 'local files'; } catch (e) { /* ignore */ }
+  const s = data.settings;
+  if (s.theme === 'light' || s.theme === 'dark') document.documentElement.setAttribute('data-theme', s.theme);
+
+  const off = new Set(data.folders.filter((f) => f.disabled).map((f) => f.id));
+  const plainOf = (x) => (x.type === 'rich' ? E.htmlToText(x.content) : x.content).replace(/\s+/g, ' ');
+  let items = [], active = 0;
+
+  function note(msg) {
+    const n = $('#note');
+    n.textContent = msg;
+    n.hidden = !msg;
+  }
+  function draw() {
+    const terms = $('#q').value.toLowerCase().split(/\s+/).filter(Boolean);
+    items = data.snippets
+      .filter((x) => !off.has(x.folderId))
+      .filter((x) => { const hay = (x.name + ' ' + (x.shortcut || '') + ' ' + plainOf(x)).toLowerCase(); return terms.every((t) => hay.includes(t)); })
+      .map((x) => ({ x, score: ((data.stats.perSnippet[x.id] || {}).uses || 0) + (terms[0] && (x.shortcut || '').toLowerCase().startsWith(terms[0]) ? 1e4 : 0) }))
+      .sort((a, b) => b.score - a.score || a.x.name.localeCompare(b.x.name))
+      .slice(0, 60)
+      .map((o) => o.x);
+    active = Math.min(active, Math.max(0, items.length - 1));
+    const list = $('#list');
+    list.innerHTML = '';
+    if (!items.length) { list.innerHTML = '<div class="empty">No snippets found</div>'; return; }
+    items.forEach((x, i) => {
+      const row = document.createElement('div');
+      row.className = 'item' + (i === active ? ' active' : '');
+      row.setAttribute('role', 'option');
+      row.innerHTML = '<span class="nm"></span><span class="sc"></span><button class="cp" title="Copy to clipboard">Copy</button><span class="pv"></span>';
+      row.querySelector('.nm').textContent = x.name;
+      row.querySelector('.sc').textContent = x.shortcut || '';
+      row.querySelector('.pv').textContent = plainOf(x).slice(0, 120);
+      row.querySelector('.cp').addEventListener('click', (e) => { e.stopPropagation(); copy(x); });
+      row.addEventListener('click', () => insert(x));
+      list.append(row);
+    });
+  }
+  async function insert(x) {
+    if (!host) return copy(x);
+    chrome.runtime.sendMessage({ type: 'popupInsert', tabId: tab.id, id: x.id });
+    window.close();
+  }
+  async function copy(x) {
+    const getSnippet = (sc) => data.snippets.find((y) => (y.shortcut || '').toLowerCase() === String(sc).trim().toLowerCase());
+    const prep = E.prepare(x.content, x.type === 'rich');
+    const analysis = E.analyze(prep.tree, getSnippet);
+    let clipboard = '';
+    if (analysis.clipboard) { try { clipboard = await navigator.clipboard.readText(); } catch (e) { /* ignore */ } }
+    const out = E.render(prep.tree, { now: new Date(), isHtml: prep.isHtml, fields: analysis.fields, getSnippet, userVars: data.settings.userVars, clipboard, site: (k) => (k === 'url' ? tab.url : k === 'title' ? tab.title : k === 'domain' ? host : '') });
+    const html = x.type === 'rich' ? E.stripMarkers(out) : null;
+    const text = E.stripMarkers(x.type === 'rich' ? E.htmlToText(out) : out);
+    try {
+      const parts = { 'text/plain': new Blob([text], { type: 'text/plain' }) };
+      if (html) parts['text/html'] = new Blob([html], { type: 'text/html' });
+      await navigator.clipboard.write([new ClipboardItem(parts)]);
+    } catch (e) {
+      await navigator.clipboard.writeText(text);
+    }
+    chrome.runtime.sendMessage({ type: 'recordUse', id: x.id, chars: text.length });
+    note(analysis.hasForm ? `Copied “${x.name}” with default field values.` : `Copied “${x.name}”.`);
+  }
+
+  $('#q').addEventListener('input', () => { active = 0; draw(); });
+  $('#q').addEventListener('keydown', (e) => {
+    const rows = document.querySelectorAll('.item');
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(items.length - 1, active + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (items[active]) (e.ctrlKey || e.metaKey ? copy : insert)(items[active]); return; }
+    else return;
+    rows.forEach((r, i) => r.classList.toggle('active', i === active));
+    if (rows[active]) rows[active].scrollIntoView({ block: 'nearest' });
+  });
+
+  const en = $('#en');
+  en.checked = s.enabled;
+  en.addEventListener('change', async () => {
+    s.enabled = en.checked;
+    await chrome.storage.local.set({ settings: s, dataUpdated: Date.now() });
+    note(s.enabled ? 'Jotkey is on.' : 'Jotkey is paused everywhere.');
+  });
+  const siteBtn = $('#site');
+  function drawSite() {
+    if (!host) { siteBtn.hidden = true; return; }
+    const blocked = Store.isExcluded(s, tab.url);
+    siteBtn.textContent = blocked ? `Enable on ${host}` : `Disable on ${host}`;
+  }
+  siteBtn.addEventListener('click', async () => {
+    if (Store.isExcluded(s, tab.url)) {
+      s.excludedSites = s.excludedSites.filter((p) => !(host === p || host.endsWith('.' + p) || Store.isExcluded({ excludedSites: [p] }, tab.url)));
+      note(`Jotkey is on for ${host}.`);
+    } else {
+      s.excludedSites.push(host);
+      note(`Jotkey won't expand shortcuts on ${host}.`);
+    }
+    await chrome.storage.local.set({ settings: s, dataUpdated: Date.now() });
+    drawSite();
+  });
+  $('#dash').addEventListener('click', () => { chrome.runtime.openOptionsPage(); window.close(); });
+  $('#new').addEventListener('click', () => { chrome.tabs.create({ url: chrome.runtime.getURL('options.html#new') }); window.close(); });
+  drawSite();
+  draw();
+  checkPage();
+  showUpdate();
+
+  async function showUpdate() {
+    const { updateInfo: u } = await chrome.storage.local.get('updateInfo');
+    if (!u || !u.available) return;
+    const el = $('#update');
+    el.innerHTML = `<b>Jotkey ${E.escapeHtml(u.latest)} is out</b> (you have ${E.escapeHtml(u.current)}). <a href="${E.escapeHtml(u.zip)}" target="_blank">Download</a> · <a href="${E.escapeHtml(u.page)}" target="_blank">What's new</a><br>Unzip it over your Jotkey folder and it reloads within a minute. Run the auto-updater in the <code>updater</code> folder once to skip this step for good.`;
+    el.hidden = false;
+  }
+
+  // Tell the user whether shortcuts will expand on this tab, and if not, why.
+  async function checkPage() {
+    const el = $('#status');
+    const show = (html, ok) => { el.innerHTML = '<span>' + html + '</span>'; el.className = 'status ' + (ok ? 'ok' : 'bad'); el.hidden = false; };
+    const esc = E.escapeHtml;
+    const withShortcut = data.snippets.filter((x) => (x.shortcut || '').trim() && !off.has(x.folderId)).length;
+    if (!host) return show('Shortcuts can’t run on this page (Chrome blocks extensions on its own pages and the Web Store). You can still copy snippets from the list below.');
+    if (/^docs\.google\.com$/.test(host) && /^\/(document|spreadsheets|presentation)\//.test(new URL(tab.url).pathname)) {
+      return show('Google Docs, Sheets and Slides draw their own text, so shortcuts can’t expand here. Click a snippet’s <b>Copy</b> button, then paste with Ctrl+V.');
+    }
+    if (!s.enabled) return show('Jotkey is paused everywhere. Turn on the switch above to use shortcuts.');
+    if (Store.isExcluded(s, tab.url)) return show(`Jotkey is turned off on ${esc(host)}. Use the link at the bottom to turn it back on.`);
+    if (!withShortcut) return show('None of your snippets has a shortcut yet. Open the <b>Dashboard</b>, pick a snippet and fill in its Shortcut box (for example <code>/sig</code>).');
+    const ping = () => Promise.race([
+      chrome.tabs.sendMessage(tab.id, { type: 'pingJotkey' }, { frameId: 0 }).catch(() => null),
+      new Promise((r) => setTimeout(() => r(null), 600)),
+    ]);
+    let r = await ping();
+    if (!r) {
+      // The page was opened before Jotkey was installed or updated: start it now.
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['src/storage.js', 'src/engine.js', 'src/formui.js', 'src/content.js'] });
+        await new Promise((res) => setTimeout(res, 150));
+        r = await ping();
+      } catch (e) { r = null; }
+      if (r) return show(`Jotkey has been started on this page. Your ${withShortcut} shortcut${withShortcut === 1 ? '' : 's'} work here now.`, true);
+      const fileHint = tab.url.startsWith('file:') ? ' For files on your computer, also turn on “Allow access to file URLs” for Jotkey in chrome://extensions.' : '';
+      el.hidden = false;
+      show(`Jotkey isn’t running on this page yet. <button id="reloadTab">Refresh the page</button> and try again.${fileHint}`);
+      $('#reloadTab').onclick = () => { chrome.tabs.reload(tab.id); window.close(); };
+      return;
+    }
+    show(`Active on this page · ${withShortcut} shortcut${withShortcut === 1 ? '' : 's'} ready. Type one in any text box.`, true);
+  }
+})();

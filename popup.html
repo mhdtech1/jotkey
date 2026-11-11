@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Jotkey</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="" width="22" height="22"><strong>Jotkey</strong>
+    <span class="grow"></span>
+    <label class="switch" title="Enable Jotkey everywhere"><input type="checkbox" id="en"><span></span></label>
+  </header>
+  <div id="update" class="update" hidden></div>
+  <div id="status" class="status" hidden></div>
+  <div class="search"><input id="q" type="search" placeholder="Search snippets…" autofocus spellcheck="false"></div>
+  <div id="list" class="list" role="listbox"></div>
+  <div id="note" class="note" hidden></div>
+  <footer>
+    <button id="site" class="link"></button>
+    <span class="grow"></span>
+    <button id="new" class="btn">+ New</button>
+    <button id="dash" class="btn primary">Dashboard</button>
+  </footer>
+  <script src="src/storage.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
