@@ -20,9 +20,9 @@ Once set up, it checks GitHub at login and every 6 hours and downloads new relea
 Without the script, Jotkey still checks for new releases. It shows a **NEW** badge on its icon, with a download link in the popup and in Settings.
 
 ## Releasing a new version
-1. Bump `"version"` in `manifest.json` (for example `1.0.5`) and commit.
-2. Tag and push: `git tag v1.0.5 && git push origin main v1.0.5`
-3. GitHub Actions runs the tests, builds `jotkey.zip` and publishes the release. Every install picks it up from there.
+1. Bump `"version"` in `manifest.json` (for example `1.0.7`) and commit.
+2. Push to `main`.
+3. GitHub Actions runs the tests, builds `jotkey.zip`, and creates the `v1.0.7` tag and release. Every install picks it up from there. You can also start it by hand from the **Actions** tab (**Release → Run workflow**).
 
 ## Moving from Text Blaze
 1. In Text Blaze, export your folders as JSON (or as a CSV with `shortcut, snippet, name` columns).

@@ -1,10 +1,13 @@
-# Push a tag like v1.0.4 (matching manifest.json "version") to publish a release.
+# Publishes a release whenever the "version" in manifest.json changes on main.
+# No tag needed: this job creates tag vX.Y.Z and the release with jotkey.zip attached.
 # Installs with the updater (updater/) download it automatically and Jotkey reloads itself;
 # other installs see a "new version" badge with a download link.
 name: Release
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['manifest.json', '.github/workflows/release.yml']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -15,19 +18,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Tag must match manifest version
+      - name: Read version
+        id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           V=$(node -p "require('./manifest.json').version")
-          if [ "v$V" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME does not match manifest version $V"; exit 1; fi
-      - run: node test/engine.test.js
-      - run: node test/importer.test.js
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "Release v$V already exists; nothing to do."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.v.outputs.exists != 'true'
+        run: node test/engine.test.js && node test/importer.test.js
       - name: Build zip
+        if: steps.v.outputs.exists != 'true'
         id: build
         run: echo "zip=$(./scripts/build.sh)" >> "$GITHUB_OUTPUT"
-      - name: Create GitHub release
+      - name: Create tag and release
+        if: steps.v.outputs.exists != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp "${{ steps.build.outputs.zip }}" dist/jotkey.zip
-          gh release create "$GITHUB_REF_NAME" "${{ steps.build.outputs.zip }}" dist/jotkey.zip \
-            --title "Jotkey $GITHUB_REF_NAME" --generate-notes
+          gh release create "v${{ steps.v.outputs.version }}" "${{ steps.build.outputs.zip }}" dist/jotkey.zip \
+            --target "$GITHUB_SHA" --title "Jotkey v${{ steps.v.outputs.version }}" --generate-notes
