@@ -15,6 +15,7 @@
     theme: 'system',
     formPosition: 'caret', // 'caret' | 'center'
     showToasts: true,
+    caseNumberPattern: '\\d{8}', // Salesforce case number format, as a regular expression
   };
 
   function uid(prefix = '') {

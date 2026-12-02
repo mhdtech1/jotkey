@@ -744,7 +744,7 @@
 
   /** Walk a tree (and imported snippets) to find fields and required context. */
   function analyze(tree, getSnippet, depth = 0, acc) {
-    acc = acc || { hasForm: false, clipboard: false, site: false, fields: new Map(), imports: [], hasActions: false };
+    acc = acc || { hasForm: false, clipboard: false, site: false, siteKinds: new Set(), fields: new Map(), imports: [], hasActions: false };
     const walk = (nodes) => {
       for (const n of nodes) {
         if (n.t === 'if') { n.branches.forEach((b) => walk(b.body)); if (n.elseBody) walk(n.elseBody); continue; }
@@ -755,7 +755,16 @@
           if (!acc.fields.has(n.fieldName)) acc.fields.set(n.fieldName, n);
           if (n.body) walk(n.body);
         } else if (n.name === 'clipboard') acc.clipboard = true;
-        else if (n.name === 'site') acc.site = true;
+        else if (n.name === 'site') {
+          acc.site = true;
+          acc.siteKinds.add((n.pos[0] || 'url').toLowerCase());
+          if (isYes(n.named.ask || '')) {
+            // Becomes a text field only when the value can't be found on the page.
+            const f = askField(n);
+            acc.hasForm = true;
+            if (!acc.fields.has(f.fieldName)) acc.fields.set(f.fieldName, f);
+          }
+        }
         else if (n.name === 'key' || n.name === 'wait' || n.name === 'click') acc.hasActions = true;
         else if (n.name === 'import' && getSnippet && depth < 5) {
           const sn = getSnippet(n.pos[0]);
@@ -771,6 +780,14 @@
   }
 
   // ---------------------------------------------------------------- fields
+  /** The text field a {site: …; ask=yes} command turns into when nothing is found. */
+  function askField(n) {
+    if (!n.askNode) {
+      const label = n.named.name || ((n.pos[0] || '').toLowerCase() === 'casenumber' ? 'Case number' : 'Value');
+      n.askNode = { t: 'cmd', name: 'formtext', form: true, id: n.id, fieldName: label, named: { name: label, cols: n.named.cols || '14' }, pos: [], order: [] };
+    }
+    return n.askNode;
+  }
   function dateFieldFormat(node) {
     return node.named.format || node.pos[0] || 'MMMM D, YYYY';
   }
@@ -983,7 +1000,9 @@
       }
       case 'site': {
         const kind = (n.pos[0] || 'url').toLowerCase();
-        emit(ctx.site ? ctx.site(kind, n.named.selector || n.pos[1]) : '');
+        const v = ctx.site ? ctx.site(kind, n.named.selector || n.named.pattern || n.pos[1]) : '';
+        if (!v && isYes(n.named.ask || '')) renderCmd(askField(n), ctx, scope, out, src);
+        else emit(v);
         break;
       }
       case 'user': {

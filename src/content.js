@@ -336,6 +336,23 @@
       for (let i = 0; i < cursorBack && i < 5000; i++) sel.modify('move', 'backward', 'character');
     }
   }
+  /** Is the caret (or the end of the selection) followed by nothing else on its line? */
+  function caretAtLineEnd(host) {
+    const sel = selFor(host);
+    if (!sel || !sel.rangeCount) return false;
+    const doc = docOf(host);
+    const view = doc.defaultView || window;
+    const end = sel.getRangeAt(0);
+    let block = end.endContainer.nodeType === 1 ? end.endContainer : end.endContainer.parentElement;
+    while (block && block !== host && !/^(block|list-item|flex|grid|table-cell)$/.test(view.getComputedStyle(block).display)) block = block.parentElement;
+    if (!block) return false;
+    const r = doc.createRange();
+    r.setStart(end.endContainer, end.endOffset);
+    r.setEnd(block, block.childNodes.length);
+    if (r.toString().replace(/[\u200b\ufeff]/g, '') !== '') return false;
+    const rest = r.cloneContents();
+    return !rest.querySelector || !rest.querySelector('br, img, input, iframe');
+  }
   /** Insert a chunk of rendered output at the caret of the focused editable. */
   function insertChunk(v, isRich, cursorAt) {
     const el = deepActive();
@@ -347,7 +364,10 @@
       const back = after ? (isRich ? E.htmlToText(after) : after).length : 0;
       insertIntoInput(ed.el, text, back);
     } else {
-      const html = E.sanitizeHtml(isRich ? v : E.textToHtml(v));
+      let html = E.sanitizeHtml(isRich ? v : E.textToHtml(v));
+      // A <br> at the very end of a line is invisible, so "text<br><br>" shows only one line break.
+      // Add one more when inserting at the end of a line, as editors do.
+      if (/<br\s*\/?>\s*$/i.test(html) && caretAtLineEnd(ed.el)) html += '<br>';
       const plain = isRich ? E.htmlToText(v) : v;
       const back = after ? (isRich ? E.htmlToText(after) : after).length : 0;
       insertIntoCE(ed.el, html, plain, back);
@@ -451,7 +471,7 @@
   }
 
   // ------------------------------------------------------------- running snippets
-  function siteValue(kind, selector, selectionText) {
+  function siteValue(kind, selector, selectionText, pre = {}) {
     switch (kind) {
       case 'url': return location.href;
       case 'domain': case 'host': return location.hostname;
@@ -467,8 +487,50 @@
         const el = selector && document.querySelector(selector);
         return el ? el.value || '' : '';
       }
-      default: throw new Error(`Unknown site property "${kind}" (url, domain, path, title, selection, text, value)`);
+      case 'casenumber': return pre.casenumber || '';
+      case 'match': return pre['match:' + selector] || '';
+      default: throw new Error(`Unknown site property "${kind}" (url, domain, path, title, selection, text, value, match, casenumber)`);
     }
+  }
+  /** Visible text of the page, including text inside shadow roots and same-origin frames. */
+  function deepText(root, max = 400000) {
+    let out = '';
+    const walk = (node) => {
+      for (let c = node.firstChild; c && out.length < max; c = c.nextSibling) {
+        if (c.nodeType === 3) { out += c.data; continue; }
+        if (c.nodeType !== 1) continue;
+        if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName)) continue;
+        if (c.checkVisibility && !c.checkVisibility()) continue;
+        const sr = shadowOf(c);
+        if (sr) walk(sr);
+        const fd = frameDoc(c);
+        if (fd && fd.body) walk(fd.body);
+        walk(c);
+        out += ' ';
+      }
+    };
+    if (root) walk(root);
+    return out;
+  }
+  function firstMatch(re, text) {
+    const m = re.exec(text || '');
+    return m ? (m[1] !== undefined ? m[1] : m[0]).trim() : '';
+  }
+  /**
+   * Salesforce case number: the page title first (Lightning titles record pages "00012345 | Case | …"),
+   * then a "Case Number" / "Case #" label in the page, then other open Salesforce tabs.
+   */
+  async function detectCaseNumber() {
+    let num;
+    try { num = new RegExp(settings.caseNumberPattern || '\\d{8}').source; } catch (e) { num = '\\d{8}'; }
+    const inTitle = new RegExp('(?:^|[^\\w])(' + num + ')(?![\\w])');
+    const titled = /\|\s*case\b|\bcase\b/i.test(document.title) ? firstMatch(inTitle, document.title) : '';
+    if (titled) return titled;
+    const labelled = new RegExp('case\\s*(?:number|no\\.?|#)\\s*[:#]?\\s*(' + num + ')(?![\\w])', 'i');
+    const onPage = firstMatch(labelled, deepText(document.body));
+    if (onPage) return onPage;
+    const r = await send({ type: 'findCaseNumber', pattern: num });
+    return (r && r.number) || '';
   }
   async function buildCtx(prep, analysis) {
     const selectionText = String(docOf(deepActive()).getSelection() || document.getSelection() || '');
@@ -477,10 +539,34 @@
       const r = await send({ type: 'readClipboard' });
       clipboard = (r && r.text) || '';
     }
+    const pre = {};
+    if (analysis.siteKinds && analysis.siteKinds.has('casenumber')) pre.casenumber = await detectCaseNumber();
+    if (analysis.siteKinds && analysis.siteKinds.has('match')) {
+      const walkMatch = (nodes) => nodes.forEach((n) => {
+        if (n.t === 'cmd' && n.name === 'site' && (n.pos[0] || '').toLowerCase() === 'match') {
+          const pat = n.named.pattern || n.pos[1] || '';
+          if (pat && !(('match:' + pat) in pre)) {
+            let re = null;
+            try { re = new RegExp(pat, 'i'); } catch (e) { /* bad pattern: no match */ }
+            pre['match:' + pat] = re ? firstMatch(re, document.title) || firstMatch(re, deepText(document.body)) : '';
+          }
+        }
+        if (n.body) walkMatch(n.body);
+        if (n.branches) n.branches.forEach((b) => walkMatch(b.body));
+        if (n.elseBody) walkMatch(n.elseBody);
+      });
+      walkMatch(prep.tree);
+    }
     return {
       now: new Date(), clipboard, isHtml: prep.isHtml, fields: analysis.fields, getSnippet: getSnippetByShortcut,
-      userVars: settings.userVars, site: (k, s) => siteValue(k, s, selectionText),
+      userVars: settings.userVars, site: (k, s) => siteValue(k, s, selectionText, pre),
     };
+  }
+  /** True if the form would actually show a field (fields can sit in inactive branches or be ask=yes fallbacks). */
+  function formHasFields(prep, analysis, ctxBase) {
+    const ctx = Object.assign({}, ctxBase, { mode: 'form', values: {}, fieldNodes: {} });
+    try { E.render(prep.tree, ctx); } catch (e) { return true; }
+    return Object.keys(ctx.fieldNodes).length > 0;
   }
 
   async function runSnippet(snippet, target, opts = {}) {
@@ -489,7 +575,7 @@
     const analysis = E.analyze(prep.tree, getSnippetByShortcut);
     const ctxBase = await buildCtx(prep, analysis);
     let state = { values: {}, randomCache: {} };
-    if (analysis.hasForm) {
+    if (analysis.hasForm && formHasFields(prep, analysis, ctxBase)) {
       state = await openForm(snippet, prep, analysis, ctxBase, target);
       if (!state) {
         if (target) restoreTarget(Object.assign({}, target, target.kind === 'input' ? { start: target.end } : { range: collapsedEnd(target.range) }));

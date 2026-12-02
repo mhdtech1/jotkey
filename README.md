@@ -35,6 +35,7 @@ Without the script, Jotkey still checks for new releases. It shows a **NEW** bad
 - **Fill-in forms**: text, paragraph, dropdown, multi-select, toggle sections and date pickers, shown in a popup next to your cursor.
 - **Dynamic content**: `{time}` with formats and date shifts (including business days), `{clipboard}`, `{cursor}`, `{site: title|url|selection|text}`, `{user: name}`, `{random}`.
 - **Formulas and logic**: `{=hours*rate}`, variables, `{if}/{elseif}/{else}`, `{repeat}`, and 60+ functions (text, math, lists, dates, currency, regex).
+- **Salesforce case numbers**: `{site: casenumber; ask=yes}` inserts the number of the case you're on, or of your most recently viewed Salesforce case tab, and asks for one if none is found. The number format can be changed in Settings.
 - **Snippet imports**: `{import: /other}` reuses snippets inside other snippets.
 - **Automation**: `{key: tab}`, `{key: enter}`, `{wait: 1s}`, `{click: selector}` to fill multi-field forms.
 - **Quick search** (`Ctrl+Shift+Space`), a toolbar popup (`Alt+Shift+J`) and a right-click menu.

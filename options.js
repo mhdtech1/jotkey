@@ -243,6 +243,7 @@
       ['Cursor position', 'Where the caret lands after inserting', '{cursor}'],
       ['Page info', 'Title, URL, domain, selection…', '{site: title}'],
       ['Page element text', 'Read text using a CSS selector', '{site: text; selector=h1}'],
+      ['Salesforce case number', 'From the open case (asks if none is found)', '{site: casenumber; ask=yes}'],
       ['Your info', 'Name/email/etc. from Settings', '{user: name}'],
       ['Random choice', 'Pick one at random', '{random: Option 1; Option 2; Option 3}'],
     ]],
@@ -617,6 +618,7 @@
       <div class="set-row"><div class="lbl">Form window position</div><select id="s-pos" class="input"><option value="caret">Near the text cursor</option><option value="center">Centered on the page</option></select><div class="desc">Where fill-in forms appear.</div></div>
       <div class="set-row"><div class="lbl">Default format for new snippets</div><select id="s-type" class="input"><option value="rich">Rich text</option><option value="plain">Plain text</option></select><div class="desc">Rich text keeps bold, links and lists; text fields still get plain text.</div></div>
       <div class="set-row"><div class="lbl">Theme</div><select id="s-theme" class="input"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select><div class="desc">For the dashboard and popup.</div></div>
+      <div class="set-row"><div class="lbl">Salesforce case number format</div><input id="s-casepat" class="input mono" style="width:140px" data-sb-ignore spellcheck="false"><div class="desc">Used by <code>{site: casenumber}</code>. The default <code>\\d{8}</code> means 8 digits, like <code>00012345</code>. If your org's case numbers look like <code>CS-123456</code>, use <code>CS-\\d+</code>.</div></div>
       <div class="set-row"><div class="lbl">Show notifications on pages</div><label class="switch"><input type="checkbox" id="s-toast"><span></span></label><div class="desc">Small messages for errors (copy confirmations always show).</div></div>
       <div class="set-row block"><div class="lbl">Blocked sites</div><div class="desc">One per line. <code>example.com</code> also blocks its subdomains; <code>*.corp.net</code> wildcards and full URL prefixes like <code>https://site.com/admin</code> also work.</div><textarea id="s-ex" data-sb-ignore spellcheck="false" placeholder="bank.example.com"></textarea></div>
       <div class="set-row block"><div class="lbl">Your info</div><div class="desc">Use these anywhere with <code>{user: name}</code>, <code>{user: email}</code>…</div>
@@ -644,6 +646,13 @@
     bind('#s-toast', 'showToasts');
     bind('#s-sync', 'syncEnabled');
     $('#s-sync').addEventListener('change', () => { if (s.syncEnabled) chrome.runtime.sendMessage({ type: 'syncNow' }); });
+    const cp = $('#s-casepat');
+    cp.value = s.caseNumberPattern || '\\d{8}';
+    cp.addEventListener('change', () => {
+      try { new RegExp(cp.value); } catch (e) { toast('That format isn’t a valid pattern'); cp.value = s.caseNumberPattern; return; }
+      s.caseNumberPattern = cp.value.trim() || '\\d{8}';
+      saveSettings();
+    });
     const ex = $('#s-ex');
     ex.value = (s.excludedSites || []).join('\n');
     ex.addEventListener('change', () => { s.excludedSites = ex.value.split('\n').map((x) => x.trim()).filter(Boolean); saveSettings(); });
@@ -838,6 +847,8 @@
       ${row('{clipboard}', 'Text on your clipboard.')}
       ${row('{cursor}', 'Where the cursor is placed after inserting.')}
       ${row('{site: title}', 'From the current page: <code>url</code>, <code>domain</code>, <code>path</code>, <code>title</code>, <code>selection</code>, <code>text</code> (with <code>selector=</code>), <code>value</code> (an input, with <code>selector=</code>).')}
+      ${row('{site: casenumber; ask=yes}', 'The Salesforce case number from the page you’re on, or from your most recently viewed Salesforce case tab. <code>ask=yes</code> shows a box to type it when none is found. Set the number format in Settings.')}
+      ${row('{site: match; pattern=PO-(\\d+)}', 'The first match of a pattern in the page title or text (the part in parentheses, if any). Add <code>ask=yes</code> to prompt when nothing matches.')}
       ${row('{user: email}', 'Your info from Settings (name, email, company, phone, plus custom values).')}
       ${row('{random: Hi; Hello; Hey}', 'A random choice.')}
       ${row('{import: /sig}', 'Includes another snippet (its fields join this form).')}

@@ -149,6 +149,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case 'syncNow':
       pushSync(true).then(() => pullSync()).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: e.message }));
       return true;
+    case 'findCaseNumber':
+      findCaseNumberInTabs(msg.pattern, sender.tab && sender.tab.id).then(sendResponse, () => sendResponse({ number: '' }));
+      return true;
     case 'checkUpdate':
       checkForUpdate(true).then(sendResponse, (e) => sendResponse({ error: e.message }));
       return true;
@@ -307,3 +310,23 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'update-check') checkForUpdate();
   if (a.name === 'disk-check') checkDiskVersion();
 });
+
+// ------------------------------------------------------------------ Salesforce case numbers
+// Fallback for {site: casenumber} when the current page doesn't show one (e.g. writing in Outlook or
+// Gmail): look at the titles of open Salesforce tabs, most recently used first.
+const SF_HOST = /(^|\.)(salesforce\.com|force\.com|salesforce-setup\.com|cloudforce\.com)$/i;
+async function findCaseNumberInTabs(pattern, exceptTabId) {
+  let num;
+  try { num = new RegExp(pattern || '\\d{8}').source; } catch (e) { num = '\\d{8}'; }
+  const re = new RegExp('(?:^|[^\\w])(' + num + ')(?![\\w])');
+  const tabs = (await chrome.tabs.query({}))
+    .filter((t) => t.id !== exceptTabId && t.url && t.title)
+    .filter((t) => { try { return SF_HOST.test(new URL(t.url).hostname); } catch (e) { return false; } })
+    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  for (const t of tabs) {
+    if (!/\bcase\b/i.test(t.title)) continue;
+    const m = re.exec(t.title);
+    if (m) return { number: m[1], from: t.title };
+  }
+  return { number: '' };
+}

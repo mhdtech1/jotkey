@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Jotkey – Snippets, Templates & Text Expander",
   "short_name": "Jotkey",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Type a shortcut, get a snippet. Rich text, fill-in forms, dates, formulas, conditionals, clipboard, automation and more — on any site.",
   "permissions": ["storage", "contextMenus", "clipboardRead", "clipboardWrite", "offscreen", "scripting", "alarms"],
   "host_permissions": ["<all_urls>"],
