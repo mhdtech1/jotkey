@@ -628,6 +628,7 @@
         <div class="desc">Keeps snippets in step on every computer where you're signed into Chrome (up to about 95 KB of snippets). <span id="syncStatus"></span> <a href="#" id="syncNow">Sync now</a></div></div>
       <div class="set-row"><div class="lbl">Keyboard shortcuts</div><button class="btn" id="s-keys">Change…</button><div class="desc">Quick search defaults to <kbd>Ctrl+Shift+Space</kbd> and the popup to <kbd>Alt+Shift+J</kbd>. You can change them on Chrome's shortcuts page.</div></div>
       <div class="set-row"><div class="lbl">Version ${esc(chrome.runtime.getManifest().version)}</div><button class="btn" id="s-upd">Check for updates</button><div class="desc" id="updStatus">Jotkey checks for new releases every few hours.</div></div>
+      <div class="set-row block"><div class="lbl">Automatic updates</div><div class="desc" id="auStatus">Checking…</div><div id="auSetup" hidden></div></div>
       <div class="set-row"><div class="lbl">Reset usage stats</div><button class="btn" id="s-reset-stats">Reset</button><div class="desc">Clears expansion counts and time saved.</div></div>
       <div class="set-row"><div class="lbl">Delete everything</div><button class="btn danger" id="s-wipe">Delete all snippets</button><div class="desc">Removes every snippet and folder. Export first if you might want them back.</div></div>
     </div></div>`;
@@ -689,6 +690,7 @@
       else el.textContent = `You're up to date (checked ${fmtTime(u.checkedAt)}).`;
     };
     chrome.storage.local.get('updateInfo').then((d) => drawUpd(d.updateInfo));
+    drawAutoUpdate();
     $('#s-upd').onclick = async () => { $('#updStatus').textContent = 'Checking…'; drawUpd(await chrome.runtime.sendMessage({ type: 'checkUpdate' })); };
     $('#s-reset-stats').onclick = async () => {
       if (!confirm('Reset all usage stats?')) return;
@@ -704,6 +706,41 @@
       await saveNow();
       show('empty');
     };
+  }
+  async function drawAutoUpdate() {
+    const st = $('#auStatus'), box = $('#auSetup');
+    if (!st) return;
+    if (chrome.runtime.getManifest().update_url) { st.textContent = 'Installed from the Chrome Web Store, which keeps it up to date.'; return; }
+    const r = await chrome.runtime.sendMessage({ type: 'nativeStatus' });
+    const { nativeStatus: last } = await chrome.storage.local.get('nativeStatus');
+    if (r && !r.missing) {
+      const lastRun = last && last.at ? ` Last check ${fmtTime(last.at)}${last.ok === false ? ' failed: ' + esc(last.error || '') : last.updated ? ` (updated to ${esc(last.to)})` : ''}.` : '';
+      st.innerHTML = `<b>On.</b> Jotkey updates itself every time Chrome starts, when you sign in, and every 6 hours.${lastRun}
+        <div class="row" style="margin-top:8px"><button class="btn small" id="au-now">Update now</button><span class="muted" id="au-msg"></span></div>`;
+      $('#au-now').onclick = async () => {
+        $('#au-msg').textContent = 'Checking GitHub…';
+        const u = await chrome.runtime.sendMessage({ type: 'installUpdate' });
+        if (!u || u.ok === false) $('#au-msg').textContent = 'Update failed: ' + ((u && (u.error || u.log)) || 'unknown error');
+        else if (u.updated) $('#au-msg').textContent = `Updated to ${u.to}. Reloading…`;
+        else $('#au-msg').textContent = `You're on the latest version (${u.to || u.from}).`;
+      };
+      return;
+    }
+    const id = chrome.runtime.id;
+    const win = /Windows/i.test(navigator.userAgent);
+    const cmd = win
+      ? `powershell -ExecutionPolicy Bypass -File updater\\install-windows.ps1 -ExtensionId ${id}`
+      : `bash updater/install-mac-linux.sh ${id}`;
+    const how = win
+      ? 'Open your Jotkey folder in File Explorer, click the address bar, type <code>powershell</code> and press Enter. Then paste this and press Enter:'
+      : 'Open Terminal, type <code>cd </code> (with a space), drag your Jotkey folder into the window and press Enter. Then paste this and press Enter:';
+    st.innerHTML = '<b>Not set up.</b> One-time setup makes Jotkey update itself every time Chrome starts, when you sign in, and every 6 hours.';
+    box.hidden = false;
+    box.innerHTML = `<p class="desc" style="margin:8px 0 6px">${how}</p>
+      <div class="row"><code class="mono" id="au-cmd" style="padding:8px 10px;flex:1;min-width:0;overflow-wrap:anywhere"></code><button class="btn small" id="au-copy">Copy</button></div>
+      <p class="desc" style="margin:8px 0 0">The Jotkey folder is the one shown as <b>Loaded from</b> under Details on Jotkey's card in <code>chrome://extensions</code>. Come back here afterwards; this should say <b>On</b>.</p>`;
+    $('#au-cmd').textContent = cmd;
+    $('#au-copy').onclick = async () => { await navigator.clipboard.writeText(cmd); toast('Command copied'); };
   }
   function renderSyncStatus(st) {
     const el = $('#syncStatus');

@@ -3,6 +3,18 @@ importScripts('src/storage.js', 'src/engine.js');
 const Store = self.SB.Store;
 
 const CONTENT_FILES = ['src/storage.js', 'src/engine.js', 'src/formui.js', 'src/content.js'];
+const BUILD_VERSION = 'dev'; // stamped with the release version by scripts/build.sh
+
+// After an update, Chrome can start with the new manifest but an old cached copy of this script.
+// If the stamped version doesn't match, reload once (at most every 10 minutes) to pick up the new code.
+(async () => {
+  const v = chrome.runtime.getManifest().version;
+  if (BUILD_VERSION === 'dev' || BUILD_VERSION === v) return;
+  const { staleReloadAt = 0 } = await chrome.storage.local.get('staleReloadAt');
+  if (Date.now() - staleReloadAt < 600000) return;
+  await chrome.storage.local.set({ staleReloadAt: Date.now() });
+  chrome.runtime.reload();
+})();
 
 // ------------------------------------------------------------------ install / startup
 chrome.runtime.onInstalled.addListener(async (details) => {
@@ -152,6 +164,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case 'findCaseNumber':
       findCaseNumberInTabs(msg.pattern, sender.tab && sender.tab.id).then(sendResponse, () => sendResponse({ number: '' }));
       return true;
+    case 'nativeStatus':
+      native('ping').then(sendResponse);
+      return true;
+    case 'installUpdate':
+      nativeUpdate('manual').then(sendResponse);
+      return true;
     case 'checkUpdate':
       checkForUpdate(true).then(sendResponse, (e) => sendResponse({ error: e.message }));
       return true;
@@ -289,6 +307,7 @@ async function checkForUpdate(manual) {
     const info = { current, latest, available: newer(latest, current), page: rel.html_url, zip: asset ? asset.browser_download_url : rel.html_url, notes: (rel.body || '').slice(0, 1500), checkedAt: Date.now() };
     await chrome.storage.local.set({ updateInfo: info });
     chrome.action.setBadgeText({ text: info.available ? 'NEW' : '' });
+    if (info.available && !manual) nativeUpdate('new-release');
     if (info.available) chrome.action.setBadgeBackgroundColor({ color: '#5b61f0' });
     return info;
   } catch (e) {
@@ -330,3 +349,41 @@ async function findCaseNumberInTabs(pattern, exceptTabId) {
   }
   return { number: '' };
 }
+
+// ------------------------------------------------------------------ native updater
+// updater/install-*.{ps1,sh} registers a native messaging host that runs the updater script.
+// Asking it to update when Chrome starts means a restart is enough to get the newest release.
+const NATIVE_HOST = 'com.jotkey.updater';
+function native(action) {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendNativeMessage(NATIVE_HOST, { action }, (r) => {
+        const err = chrome.runtime.lastError;
+        resolve(err ? { missing: true, error: err.message } : r || { missing: true, error: 'No reply' });
+      });
+    } catch (e) { resolve({ missing: true, error: e.message }); }
+  });
+}
+let nativeBusy = null;
+function nativeUpdate(reason) {
+  if (fromStore()) return Promise.resolve({ store: true });
+  if (nativeBusy) return nativeBusy;
+  nativeBusy = (async () => {
+    const r = await native('update');
+    await chrome.storage.local.set({ nativeStatus: Object.assign({}, r, { at: Date.now(), reason }) });
+    if (r && r.updated) {
+      chrome.action.setBadgeText({ text: '' });
+      setTimeout(() => chrome.runtime.reload(), 300); // load the files that were just installed
+    }
+    return r;
+  })().finally(() => { nativeBusy = null; });
+  return nativeBusy;
+}
+
+// Once per browser session (session storage is wiped whenever Chrome starts), ask the helper to
+// install any new release. Doesn't depend on runtime.onStartup, which isn't always delivered.
+chrome.storage.session.get('startupUpdateChecked').then((d) => {
+  if (d.startupUpdateChecked) return;
+  chrome.storage.session.set({ startupUpdateChecked: Date.now() });
+  nativeUpdate('chrome-start');
+}).catch(() => {});

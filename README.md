@@ -10,14 +10,21 @@ Type a shortcut like `/sig` in any text box and it expands into a snippet. Snipp
 **Updating by hand:** on Jotkey's card in `chrome://extensions`, click **Details** and note the **Loaded from** folder. Copy the new files into that exact folder, replacing the old ones, then click the reload icon on the card. Don't click Remove: removing the extension deletes your snippets.
 
 ## Automatic updates (free)
-Chrome only auto-updates extensions from the Chrome Web Store. For this free, self-hosted copy, a tiny script does the job instead:
+Chrome only auto-updates extensions from the Chrome Web Store. For this free, self-hosted copy, a one-time setup does the job:
 
-- **Windows:** in the `updater` folder, run `powershell -ExecutionPolicy Bypass -File install-windows.ps1`
-- **Mac / Linux:** run `bash updater/install-mac-linux.sh`
+1. Open Jotkey's **Settings**. Under **Automatic updates**, copy the command shown (it includes your extension's ID).
+2. Run it from your Jotkey folder:
+   - **Windows:** open the folder in File Explorer, type `powershell` in the address bar, press Enter, then paste the command.
+   - **Mac / Linux:** in Terminal, `cd` into the folder, then paste the command.
+3. Back in Settings, **Automatic updates** should now say **On**.
 
-Once set up, it checks GitHub at login and every 6 hours and downloads new releases into your Jotkey folder. Jotkey notices the new files within a minute and reloads itself. If it ever doesn't, click reload on Jotkey's card in `chrome://extensions` or restart Chrome. To turn it off, see the comments at the top of each installer.
+From then on, Jotkey checks GitHub and installs new releases:
+- **every time Chrome starts.** Chrome runs the updater through a small native messaging helper, and Jotkey restarts itself onto the new version.
+- **when you sign in, and every 6 hours**, through a scheduled task (Windows) or launch agent / cron job (Mac / Linux).
 
-Without the script, Jotkey still checks for new releases. It shows a **NEW** badge on its icon, with a download link in the popup and in Settings.
+**Update now** in Settings installs a release immediately. To undo the setup, run the same installer with `-Remove` (Windows) or `--remove` (Mac / Linux).
+
+Without the setup, Jotkey still checks for new releases. It shows a **NEW** badge on its icon, with a download link in the popup and in Settings.
 
 ## Releasing a new version
 1. Bump `"version"` in `manifest.json` (for example `1.0.7`) and commit.
