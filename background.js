@@ -33,6 +33,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
       await chrome.storage.local.set({ snippets, folders, dataUpdated: Date.now() });
     }
   }
+  await addBuiltInSnippets();
   buildMenus();
   injectIntoOpenTabs();
   chrome.alarms.create('update-check', { periodInMinutes: 360 });
@@ -47,6 +48,29 @@ chrome.runtime.onStartup.addListener(() => {
   chrome.alarms.create('disk-check', { periodInMinutes: 1 });
   checkDiskVersion();
 });
+
+// Built-in snippets. Each is added once, on install or update: an existing snippet with the same
+// shortcut is left alone, and deleting a built-in doesn't bring it back.
+const BUILT_INS = [
+  { key: 'case', name: 'Salesforce case reply', shortcut: '/case', type: 'plain', content: 'Case #{site: casenumber; ask=yes}\n\n{cursor}' },
+];
+async function addBuiltInSnippets() {
+  const d = await chrome.storage.local.get(['snippets', 'folders', 'builtInsAdded']);
+  const added = d.builtInsAdded || [];
+  const snippets = d.snippets || [];
+  const folders = d.folders || [];
+  let changed = false;
+  for (const b of BUILT_INS) {
+    if (added.includes(b.key)) continue;
+    added.push(b.key);
+    if (snippets.some((s) => (s.shortcut || '').trim().toLowerCase() === b.shortcut)) continue;
+    if (!folders.length) folders.push({ id: Store.uid('f_'), name: 'My snippets', disabled: false, order: 0 });
+    const now = Date.now();
+    snippets.push({ id: Store.uid('s_'), name: b.name, shortcut: b.shortcut, type: b.type, content: b.content, folderId: folders[0].id, createdAt: now, updatedAt: now });
+    changed = true;
+  }
+  await chrome.storage.local.set(Object.assign({ builtInsAdded: added }, changed ? { snippets, folders, dataUpdated: Date.now() } : {}));
+}
 
 async function injectIntoOpenTabs() {
   const tabs = await chrome.tabs.query({});
