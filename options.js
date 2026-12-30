@@ -10,6 +10,7 @@
   const S = {
     snippets: [], folders: [], settings: Store.normalizeSettings({}), stats: Store.emptyStats(),
     view: 'empty', selId: null, folderId: null, query: '', collapsed: new Set(), welcome: false,
+    rmas: [], rmaFilter: 'open', rmaQuery: '',
   };
   try { S.collapsed = new Set(JSON.parse(localStorage.getItem('jk-collapsed') || '[]')); } catch (e) { /* ignore */ }
 
@@ -43,6 +44,15 @@
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== 'local') return;
     if (ch.stats) S.stats = ch.stats.newValue || Store.emptyStats();
+    if (ch.rmas) {
+      const next = ch.rmas.newValue || [];
+      if (JSON.stringify(next) !== lastRmasWritten) {
+        S.rmas = next;
+        updateRmaCount();
+        const busy = document.activeElement && document.activeElement.closest && document.activeElement.closest('#rma-form, .rma-tbl');
+        if (S.view === 'rmas' && !busy) renderRmas();
+      }
+    }
     if (ch.settings) { S.settings = Store.normalizeSettings(ch.settings.newValue); applyTheme(); }
     if (ch.syncStatus && S.view === 'settings') renderSyncStatus(ch.syncStatus.newValue);
     if (ch.snippets || ch.folders) {
@@ -202,6 +212,7 @@
       case 'folder': return renderFolder();
       case 'settings': return renderSettings();
       case 'stats': return renderStats();
+      case 'rmas': return renderRmas();
       case 'io': return renderIO();
       case 'help': return renderHelp();
       default: return renderEmpty();
@@ -244,6 +255,7 @@
       ['Page info', 'Title, URL, domain, selection…', '{site: title}'],
       ['Page element text', 'Read text using a CSS selector', '{site: text; selector=h1}'],
       ['Salesforce case number', 'From the open case (asks if none is found)', '{site: casenumber; ask=yes}'],
+      ['RMA tracking number', "The case's tracking number from the RMA tracker", 'Return tracking ({rma: carrier}): {rma: tracking}\nTrack it here: {rma: link}'],
       ['Your info', 'Name/email/etc. from Settings', '{user: name}'],
       ['Random choice', 'Pick one at random', '{random: Option 1; Option 2; Option 3}'],
     ]],
@@ -783,6 +795,141 @@
     $$('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => openSnippet(tr.dataset.id)));
   }
 
+  // --------------------------------------------------------------- RMA tracker
+  let lastRmasWritten = '';
+  async function saveRmas() {
+    lastRmasWritten = JSON.stringify(S.rmas);
+    await chrome.storage.local.set({ rmas: S.rmas, dataUpdated: Date.now() });
+    updateRmaCount();
+  }
+  function updateRmaCount() {
+    const el = $('#rmaCount');
+    if (!el) return;
+    const open = S.rmas.filter((r) => SB.Tracking.isOpen(r)).length;
+    el.textContent = open ? String(open) : '';
+  }
+  function renderRmas() {
+    const T = SB.Tracking;
+    const open = S.rmas.filter((r) => T.isOpen(r)).length;
+    const carrierOpts = (sel) => Object.keys(T.CARRIERS).map((k) => `<option value="${k}"${k === sel ? ' selected' : ''}>${esc(T.label(k))}</option>`).join('');
+    const statusOpts = (sel) => T.STATUSES.map(([k, l]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
+    main.innerHTML = `<div class="view rma-view">
+      <div class="rma-head"><div><h1>RMA tracker</h1><p class="sub" style="margin:0">${open} open · ${S.rmas.length} total</p></div>
+        <span class="spacer"></span><button class="btn" id="rma-export"${S.rmas.length ? '' : ' disabled'}>Export CSV</button><button class="btn primary" id="rma-add">+ Add tracking number</button></div>
+      <p class="sub">Add tracking numbers from a Salesforce case with the Jotkey popup, by selecting one and right-clicking <b>Jotkey › Add tracking number to RMA tracker</b>, or here. Click a tracking number to see where the package is. Use <code>{rma: tracking}</code> in a snippet to put the case's tracking number in an email.</p>
+      <form id="rma-form" class="panel rma-form" hidden autocomplete="off">
+        <label class="field rf-track"><span>Tracking number</span><input id="rf-track" class="mono" data-sb-ignore spellcheck="false" placeholder="1Z… · 9400… · 1234 5678 9012" required></label>
+        <label class="field"><span>Carrier</span><select id="rf-carrier"><option value="">Detect automatically</option>${carrierOpts('')}</select></label>
+        <label class="field"><span>Case number</span><input id="rf-case" data-sb-ignore spellcheck="false" placeholder="00012345"></label>
+        <label class="field"><span>RMA number</span><input id="rf-rma" data-sb-ignore spellcheck="false" placeholder="optional"></label>
+        <label class="field"><span>Customer</span><input id="rf-customer" data-sb-ignore placeholder="optional"></label>
+        <label class="field"><span>Status</span><select id="rf-status">${statusOpts('awaiting')}</select></label>
+        <label class="field rf-notes"><span>Notes</span><input id="rf-notes" data-sb-ignore placeholder="optional"></label>
+        <div class="rf-actions"><span id="rf-hint" class="muted"></span><span class="spacer"></span><button type="button" class="btn ghost" id="rf-cancel">Cancel</button><button type="submit" class="btn primary">Add</button></div>
+      </form>
+      <div class="rma-bar">
+        <div class="seg" id="rma-filter">
+          <button data-f="open">Open (${open})</button><button data-f="done">Received / closed (${S.rmas.length - open})</button><button data-f="all">All (${S.rmas.length})</button>
+        </div>
+        <input id="rma-q" type="search" class="input" placeholder="Search case, tracking, customer, notes…" data-sb-ignore>
+      </div>
+      <div id="rma-list"></div>
+    </div>`;
+
+    const form = $('#rma-form');
+    const showForm = (on) => { form.hidden = !on; if (on) $('#rf-track').focus(); };
+    $('#rma-add').onclick = () => showForm(form.hidden);
+    $('#rf-cancel').onclick = () => { form.reset(); $('#rf-hint').textContent = ''; showForm(false); };
+    $('#rf-track').addEventListener('input', () => {
+      const v = $('#rf-track').value;
+      const d = T.detect(v);
+      const dup = S.rmas.find((r) => r.tracking === T.normalize(v));
+      $('#rf-hint').textContent = !v.trim() ? '' : dup ? `Already tracked${dup.caseNumber ? ' for case ' + dup.caseNumber : ''}.` : d ? `Looks like ${d.label}.` : 'Carrier not recognised; pick one or leave it as Other.';
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const tracking = $('#rf-track').value;
+      if (!T.normalize(tracking)) return;
+      const { rma, existed } = await T.addRma({
+        tracking, carrier: $('#rf-carrier').value || undefined, caseNumber: $('#rf-case').value, rmaNumber: $('#rf-rma').value,
+        customer: $('#rf-customer').value, notes: $('#rf-notes').value, status: $('#rf-status').value,
+      });
+      S.rmas = (await chrome.storage.local.get('rmas')).rmas || [];
+      lastRmasWritten = JSON.stringify(S.rmas);
+      updateRmaCount();
+      toast(existed ? `${rma.tracking} was already tracked` : `Added ${T.label(rma.carrier)} ${rma.tracking}`);
+      if (!existed && !T.isOpen(rma)) S.rmaFilter = 'all';
+      renderRmas();
+    });
+    $$('#rma-filter button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.f === S.rmaFilter);
+      b.onclick = () => { S.rmaFilter = b.dataset.f; renderRmas(); };
+    });
+    const q = $('#rma-q');
+    q.value = S.rmaQuery;
+    q.addEventListener('input', () => { S.rmaQuery = q.value; drawRmaList(); });
+    $('#rma-export').onclick = exportRmas;
+    drawRmaList();
+  }
+  function drawRmaList() {
+    const T = SB.Tracking;
+    const box = $('#rma-list');
+    if (!box) return;
+    const terms = S.rmaQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = S.rmas
+      .filter((r) => S.rmaFilter === 'all' || (S.rmaFilter === 'open' ? T.isOpen(r) : !T.isOpen(r)))
+      .filter((r) => { const hay = [r.caseNumber, r.tracking, r.rmaNumber, r.customer, r.notes, T.label(r.carrier)].join(' ').toLowerCase(); return terms.every((t) => hay.includes(t)); })
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (!S.rmas.length) {
+      box.innerHTML = `<div class="tile rma-empty"><b>No RMAs yet.</b><br>Open a Salesforce case that has a tracking number and click the Jotkey icon, or use <b>+ Add tracking number</b>.</div>`;
+      return;
+    }
+    if (!rows.length) { box.innerHTML = '<div class="tile rma-empty">Nothing matches.</div>'; return; }
+    const carrierOpts = (sel) => Object.keys(T.CARRIERS).map((k) => `<option value="${k}"${k === sel ? ' selected' : ''}>${esc(T.label(k))}</option>`).join('');
+    const statusOpts = (sel) => T.STATUSES.map(([k, l]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
+    const days = (r) => Math.max(0, Math.floor((Date.now() - (r.createdAt || Date.now())) / 864e5));
+    box.innerHTML = `<table class="tbl rma-tbl"><thead><tr><th>Case</th><th>Tracking number</th><th>Carrier</th><th>Status</th><th>Added</th><th>Notes</th><th></th></tr></thead><tbody>
+      ${rows.map((r) => `<tr data-id="${esc(r.id)}" class="st-${esc(r.status)}">
+        <td>${r.caseNumber ? (r.caseUrl ? `<a href="${esc(r.caseUrl)}" target="_blank" rel="noopener">${esc(r.caseNumber)}</a>` : esc(r.caseNumber)) : '<input class="rma-in rma-case" placeholder="add case #" data-sb-ignore>'}
+          ${r.rmaNumber || r.customer ? `<div class="muted small">${esc([r.rmaNumber && 'RMA ' + r.rmaNumber, r.customer].filter(Boolean).join(' · '))}</div>` : ''}</td>
+        <td><div class="rma-trk"><a class="mono" href="${esc(T.trackingUrl(r.carrier, r.tracking))}" target="_blank" rel="noopener" title="Track on ${esc(T.label(r.carrier))}">${esc(r.tracking)}</a>
+          <button class="btn ghost small rma-copy" title="Copy tracking number">Copy</button></div></td>
+        <td><select class="rma-in rma-carrier">${carrierOpts(r.carrier)}</select></td>
+        <td><select class="rma-in rma-status">${statusOpts(r.status)}</select></td>
+        <td class="nowrap">${esc(E.formatDate(new Date(r.createdAt || Date.now()), 'MMM D'))}${T.isOpen(r) ? `<div class="muted small">${days(r)} day${days(r) === 1 ? '' : 's'} open</div>` : ''}</td>
+        <td><input class="rma-in rma-notes" value="${esc(r.notes || '')}" placeholder="—" data-sb-ignore></td>
+        <td><button class="btn ghost small danger rma-del" title="Delete">Delete</button></td></tr>`).join('')}
+      </tbody></table>`;
+    const byRow = (el) => S.rmas.find((r) => r.id === el.closest('tr').dataset.id);
+    const touch = (r) => { r.updatedAt = Date.now(); saveRmas(); };
+    $$('.rma-status', box).forEach((el) => el.addEventListener('change', () => {
+      const r = byRow(el); r.status = el.value; touch(r);
+      toast(`${r.tracking}: ${T.statusLabel(r.status)}`);
+      if (S.rmaFilter !== 'all') setTimeout(renderRmas, 600); else renderRmas();
+    }));
+    $$('.rma-carrier', box).forEach((el) => el.addEventListener('change', () => { const r = byRow(el); r.carrier = el.value; touch(r); drawRmaList(); }));
+    $$('.rma-notes', box).forEach((el) => el.addEventListener('change', () => { const r = byRow(el); r.notes = el.value.trim(); touch(r); }));
+    $$('.rma-case', box).forEach((el) => el.addEventListener('change', () => { const r = byRow(el); r.caseNumber = el.value.trim(); touch(r); drawRmaList(); }));
+    $$('.rma-copy', box).forEach((el) => el.addEventListener('click', async () => { await navigator.clipboard.writeText(byRow(el).tracking); toast('Tracking number copied'); }));
+    $$('.rma-del', box).forEach((el) => el.addEventListener('click', () => {
+      const r = byRow(el);
+      if (!confirm(`Delete the RMA for tracking number ${r.tracking}?`)) return;
+      S.rmas = S.rmas.filter((x) => x !== r);
+      saveRmas();
+      renderRmas();
+    }));
+  }
+  function exportRmas() {
+    const T = SB.Tracking;
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['case', 'rma', 'customer', 'tracking', 'carrier', 'status', 'added', 'updated', 'notes', 'tracking_link'].join(',')];
+    for (const r of S.rmas) {
+      rows.push([r.caseNumber, r.rmaNumber, r.customer, r.tracking, T.label(r.carrier), T.statusLabel(r.status),
+        E.formatDate(new Date(r.createdAt), 'YYYY-MM-DD'), E.formatDate(new Date(r.updatedAt || r.createdAt), 'YYYY-MM-DD'), r.notes, T.trackingUrl(r.carrier, r.tracking)].map(q).join(','));
+    }
+    download(`jotkey-rmas-${E.formatDate(new Date(), 'YYYY-MM-DD')}.csv`, rows.join('\r\n'), 'text/csv');
+  }
+
   // --------------------------------------------------------------- import / export
   function renderIO() {
     main.innerHTML = `<div class="view" style="max-width:860px"><h1>Import / Export</h1><p class="sub">Bring snippets over from Text Blaze or another tool, back them up, or share a folder.</p>
@@ -792,7 +939,7 @@
       <div id="io-preview"></div>
       <h2>Export</h2><div class="row"><button class="btn" id="ex-json">Back up everything (JSON)</button><button class="btn" id="ex-csv">Export as CSV</button></div>
       </div>`;
-    $('#ex-json').onclick = () => download(`jotkey-backup-${E.formatDate(new Date(), 'YYYY-MM-DD')}.json`, JSON.stringify({ app: 'jotkey', version: 1, exported: new Date().toISOString(), folders: S.folders, snippets: S.snippets, userVars: S.settings.userVars }, null, 2), 'application/json');
+    $('#ex-json').onclick = () => download(`jotkey-backup-${E.formatDate(new Date(), 'YYYY-MM-DD')}.json`, JSON.stringify({ app: 'jotkey', version: 1, exported: new Date().toISOString(), folders: S.folders, snippets: S.snippets, rmas: S.rmas, userVars: S.settings.userVars }, null, 2), 'application/json');
     $('#ex-csv').onclick = () => {
       const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
       const rows = [['name', 'shortcut', 'folder', 'type', 'content'].join(',')];
@@ -809,8 +956,12 @@
   async function previewImport(file) {
     const box = $('#io-preview');
     let result;
+    const fileText = await file.text();
+    let rmasIn = [];
+    try { const j = JSON.parse(fileText); if (j && Array.isArray(j.rmas)) rmasIn = j.rmas.filter((r) => r && r.tracking); } catch (e) { /* not JSON */ }
+    const newRmas = rmasIn.filter((r) => !S.rmas.some((x) => x.tracking === SB.Tracking.normalize(r.tracking)));
     try {
-      result = SB.Importer.parse(await file.text(), file.name);
+      result = SB.Importer.parse(fileText, file.name);
     } catch (e) {
       box.innerHTML = `<div class="warn" style="margin-top:12px">⚠ Couldn’t import <b>${esc(file.name)}</b>: ${esc(e.message)}</div>`;
       return;
@@ -823,6 +974,7 @@
     const noSc = snippets.filter((s) => !s.shortcut).length;
     const counts = folders.map((f) => [f, snippets.filter((s) => s.folderId === f.id).length]);
     box.innerHTML = `<div class="panel" style="margin-top:14px"><div class="panel-hd">Ready to import <span class="muted">${esc(file.name)} · detected ${esc(source)}</span></div><div class="panel-bd">
+      ${newRmas.length ? `<p style="margin-top:0">Also <b>${newRmas.length}</b> RMA${newRmas.length === 1 ? '' : 's'} for the RMA tracker.</p>` : ''}
       <p style="margin-top:0"><b>${snippets.length}</b> snippet${snippets.length === 1 ? '' : 's'} in <b>${folders.length}</b> folder${folders.length === 1 ? '' : 's'}:
         ${counts.map(([f, n]) => `${esc(f.name)} (${n})`).join(', ')}.</p>
       ${same.length ? `<p class="muted">${same.length} already exist${same.length === 1 ? 's' : ''} with identical text and will be skipped.</p>` : ''}
@@ -854,6 +1006,16 @@
       used.forEach((f, i) => { f.order = S.folders.length + i; });
       S.folders.push(...used);
       S.snippets.push(...add);
+      if (newRmas.length) {
+        const T = SB.Tracking;
+        for (const r of newRmas) {
+          const m = T.makeRma(r);
+          if (T.STATUSES.some(([k]) => k === r.status)) m.status = r.status;
+          if (r.createdAt) m.createdAt = +r.createdAt || m.createdAt;
+          S.rmas.push(m);
+        }
+        await saveRmas();
+      }
       await saveNow();
       renderTree();
       const bits = [`✓ Imported ${add.length} snippet${add.length === 1 ? '' : 's'}`];
@@ -886,6 +1048,7 @@
       ${row('{site: title}', 'From the current page: <code>url</code>, <code>domain</code>, <code>path</code>, <code>title</code>, <code>selection</code>, <code>text</code> (with <code>selector=</code>), <code>value</code> (an input, with <code>selector=</code>).')}
       ${row('{site: casenumber; ask=yes}', 'The Salesforce case number from the page you’re on, or from your most recently viewed Salesforce case tab. <code>ask=yes</code> shows a box to type it when none is found. Set the number format in Settings.')}
       ${row('{site: match; pattern=PO-(\\d+)}', 'The first match of a pattern in the page title or text (the part in parentheses, if any). Add <code>ask=yes</code> to prompt when nothing matches.')}
+      ${row('{rma: tracking}', 'From the RMA tracker, for the case you’re on: <code>tracking</code>, <code>carrier</code>, <code>link</code> (carrier tracking page), <code>status</code>, <code>rma</code>, <code>customer</code>, <code>notes</code>. Add <code>ask=yes</code> to <code>{rma: tracking}</code> to type one when the case has none.')}
       ${row('{user: email}', 'Your info from Settings (name, email, company, phone, plus custom values).')}
       ${row('{random: Hi; Hello; Hey}', 'A random choice.')}
       ${row('{import: /sig}', 'Includes another snippet (its fields join this form).')}
@@ -947,13 +1110,15 @@
   });
   window.addEventListener('hashchange', () => {
     const h = location.hash.slice(1);
-    if (['settings', 'stats', 'io', 'help'].includes(h) && S.view !== h) show(h);
+    if (['settings', 'stats', 'io', 'help', 'rmas'].includes(h) && S.view !== h) show(h);
   });
   window.addEventListener('beforeunload', () => { if (saveTimer) saveNow(); });
 
   async function init() {
     const d = await Store.loadAll();
     Object.assign(S, d);
+    S.rmas = (await chrome.storage.local.get('rmas')).rmas || [];
+    updateRmaCount();
     if (!S.folders.length) { ensureFolder(); await saveNow(); }
     applyTheme();
     const h = decodeURIComponent(location.hash.slice(1));
@@ -968,7 +1133,7 @@
     } else if (h === 'new') await newSnippet();
     else if (h.startsWith('s=') && S.snippets.find((s) => s.id === h.slice(2))) openSnippet(h.slice(2));
     else if (h.startsWith('f=') && S.folders.find((f) => f.id === h.slice(2))) { S.folderId = h.slice(2); show('folder'); }
-    else if (['settings', 'stats', 'io', 'help'].includes(h)) show(h);
+    else if (['settings', 'stats', 'io', 'help', 'rmas'].includes(h)) show(h);
     else show('empty');
   }
   init();

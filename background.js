@@ -1,8 +1,8 @@
 /* Jotkey background service worker. */
-importScripts('src/storage.js', 'src/engine.js');
+importScripts('src/storage.js', 'src/engine.js', 'src/tracking.js');
 const Store = self.SB.Store;
 
-const CONTENT_FILES = ['src/storage.js', 'src/engine.js', 'src/formui.js', 'src/content.js'];
+const CONTENT_FILES = ['src/storage.js', 'src/engine.js', 'src/formui.js', 'src/tracking.js', 'src/content.js'];
 const BUILD_VERSION = 'dev'; // stamped with the release version by scripts/build.sh
 
 // After an update, Chrome can start with the new manifest but an old cached copy of this script.
@@ -100,6 +100,7 @@ async function buildMenusNow() {
   await mk({ id: 'root', title: 'Jotkey', contexts: ['editable', 'selection', 'page'] });
   await mk({ id: 'quick', parentId: 'root', title: 'Search snippets…', contexts: ['editable'] });
   await mk({ id: 'fromSel', parentId: 'root', title: 'Create snippet from selection', contexts: ['selection'] });
+  await mk({ id: 'addRma', parentId: 'root', title: 'Add tracking number to RMA tracker', contexts: ['selection'] });
   await mk({ id: 'sep1', parentId: 'root', type: 'separator', contexts: ['editable'] });
   const sorted = folders.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
   for (const f of sorted) {
@@ -121,13 +122,14 @@ chrome.storage.onChanged.addListener((ch, area) => {
     clearTimeout(menuTimer);
     menuTimer = setTimeout(buildMenus, 400);
   }
-  if (area === 'local' && (ch.snippets || ch.folders || ch.settings) && !applyingSync) scheduleSyncPush();
+  if (area === 'local' && (ch.snippets || ch.folders || ch.settings || ch.rmas) && !applyingSync) scheduleSyncPush();
   if (area === 'sync' && ch.jk_meta) pullSync();
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const id = String(info.menuItemId);
   if (id === 'dash') return chrome.runtime.openOptionsPage();
+  if (id === 'addRma') return addRmaFromSelection(info, tab);
   if (id === 'fromSel') {
     await chrome.storage.local.set({ pendingSnippet: { text: info.selectionText || '', url: info.pageUrl || '' } });
     return chrome.tabs.create({ url: chrome.runtime.getURL('options.html#new-from-selection') });
@@ -262,13 +264,13 @@ function scheduleSyncPush() {
   syncTimer = setTimeout(() => pushSync(false).catch((e) => console.warn('sync push', e)), 3000);
 }
 async function pushSync(force) {
-  const d = await chrome.storage.local.get(['snippets', 'folders', 'settings', 'dataUpdated', 'lastSynced']);
+  const d = await chrome.storage.local.get(['snippets', 'folders', 'settings', 'rmas', 'dataUpdated', 'lastSynced']);
   const settings = Store.normalizeSettings(d.settings);
   if (!settings.syncEnabled) return;
   if (!force && d.lastSynced && d.dataUpdated && d.lastSynced >= d.dataUpdated) return;
   const updated = d.dataUpdated || Date.now();
   const syncSettings = Object.assign({}, settings);
-  const payload = JSON.stringify({ snippets: d.snippets || [], folders: d.folders || [], settings: syncSettings, updated });
+  const payload = JSON.stringify({ snippets: d.snippets || [], folders: d.folders || [], settings: syncSettings, rmas: d.rmas || [], updated });
   if (payload.length > MAX_SYNC) {
     await chrome.storage.local.set({ syncStatus: { ok: false, at: Date.now(), msg: `Too large for Chrome sync (${Math.round(payload.length / 1024)} KB of ~95 KB). Use export/import instead.` } });
     return;
@@ -297,7 +299,7 @@ async function pullSync() {
   applyingSync = true;
   try {
     await chrome.storage.local.set({
-      snippets: data.snippets || [], folders: data.folders || [],
+      snippets: data.snippets || [], folders: data.folders || [], rmas: data.rmas || [],
       settings: Store.normalizeSettings(Object.assign({}, data.settings, { syncEnabled: true })),
       dataUpdated: meta.updated, lastSynced: meta.updated,
       syncStatus: { ok: true, at: Date.now(), msg: 'Pulled latest snippets from another device' },
@@ -411,3 +413,30 @@ chrome.storage.session.get('startupUpdateChecked').then((d) => {
   chrome.storage.session.set({ startupUpdateChecked: Date.now() });
   nativeUpdate('chrome-start');
 }).catch(() => {});
+
+// ------------------------------------------------------------------ RMA tracker
+// Right-click > "Add tracking number to RMA tracker": picks the tracking number out of the selection
+// and records it with the case number of the page it came from.
+function trackingFromSelection(text) {
+  const T = self.SB.Tracking;
+  const whole = T.normalize(text);
+  if (T.detect(whole)) return whole;
+  const tokens = String(text).toUpperCase().match(/[0-9A-Z]{10,34}|\d{4}(?: \d{4}){2,5}(?: \d{1,4})?/g) || [];
+  for (const tok of tokens) if (T.detect(tok)) return T.normalize(tok);
+  return null;
+}
+async function addRmaFromSelection(info, tab) {
+  const toastTab = (text) => tab && chrome.tabs.sendMessage(tab.id, { type: 'jotkeyToast', text }, { frameId: 0 }).catch(() => {});
+  const tracking = trackingFromSelection(info.selectionText || '');
+  if (tab) await ensureInjected(tab.id).catch(() => {});
+  if (!tracking) return toastTab('That doesn’t look like a tracking number. You can still add it in Jotkey › RMA tracker.');
+  let caseInfo = {};
+  if (tab) caseInfo = (await chrome.tabs.sendMessage(tab.id, { type: 'caseInfo' }, { frameId: 0 }).catch(() => null)) || {};
+  let caseUrl = '';
+  try { if (tab && SF_HOST.test(new URL(tab.url).hostname)) caseUrl = tab.url; } catch (e) { /* ignore */ }
+  const { rma, existed } = await self.SB.Tracking.addRma({ tracking, caseNumber: caseInfo.caseNumber || '', caseUrl });
+  const T = self.SB.Tracking;
+  toastTab(existed
+    ? `${T.label(rma.carrier)} ${rma.tracking} is already in your RMA tracker${rma.caseNumber ? ' (case ' + rma.caseNumber + ')' : ''}.`
+    : `Added ${T.label(rma.carrier)} ${rma.tracking} to your RMA tracker${rma.caseNumber ? ' for case ' + rma.caseNumber : ''}.`);
+}

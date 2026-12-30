@@ -545,7 +545,7 @@
   // ---------------------------------------------------------------- tokenizer
   const KNOWN = new Set(['time', 'date', 'clipboard', 'cursor', 'formtext', 'formparagraph', 'formmenu', 'formtoggle', 'endformtoggle',
     'formdate', 'if', 'elseif', 'else', 'endif', 'repeat', 'endrepeat', 'note', 'endnote', 'key', 'wait', 'click', 'site', 'import',
-    'user', 'random', 'image', 'link', 'endlink']);
+    'user', 'random', 'image', 'link', 'endlink', 'rma']);
   const EXPR_CMDS = new Set(['if', 'elseif', 'repeat']);
   const FORM_CMDS = new Set(['formtext', 'formparagraph', 'formmenu', 'formtoggle', 'formdate']);
   let NODE_ID = 0;
@@ -766,6 +766,14 @@
           }
         }
         else if (n.name === 'key' || n.name === 'wait' || n.name === 'click') acc.hasActions = true;
+        else if (n.name === 'rma') {
+          acc.rma = true;
+          if (isYes(n.named.ask || '') && (n.pos[0] || 'tracking').toLowerCase() === 'tracking') {
+            const f = rmaAskField(n);
+            acc.hasForm = true;
+            if (!acc.fields.has(f.fieldName)) acc.fields.set(f.fieldName, f);
+          }
+        }
         else if (n.name === 'import' && getSnippet && depth < 5) {
           const sn = getSnippet(n.pos[0]);
           if (sn) {
@@ -785,6 +793,13 @@
     if (!n.askNode) {
       const label = n.named.name || ((n.pos[0] || '').toLowerCase() === 'casenumber' ? 'Case number' : 'Value');
       n.askNode = { t: 'cmd', name: 'formtext', form: true, id: n.id, fieldName: label, named: { name: label, cols: n.named.cols || '14' }, pos: [], order: [] };
+    }
+    return n.askNode;
+  }
+  function rmaAskField(n) {
+    if (!n.askNode) {
+      const label = n.named.name || 'Tracking number';
+      n.askNode = { t: 'cmd', name: 'formtext', form: true, id: n.id, fieldName: label, named: { name: label, cols: '22' }, pos: [], order: [] };
     }
     return n.askNode;
   }
@@ -1003,6 +1018,15 @@
         const v = ctx.site ? ctx.site(kind, n.named.selector || n.named.pattern || n.pos[1]) : '';
         if (!v && isYes(n.named.ask || '')) renderCmd(askField(n), ctx, scope, out, src);
         else emit(v);
+        break;
+      }
+      case 'rma': {
+        // The RMA tracked for the current case: tracking, carrier, link, status, rma, customer, notes.
+        const field = (n.pos[0] || 'tracking').toLowerCase();
+        const v = ctx.rma ? ctx.rma(field) : '';
+        if (!v && isYes(n.named.ask || '') && field === 'tracking') {
+          renderCmd(rmaAskField(n), ctx, scope, out, src);
+        } else emit(v);
         break;
       }
       case 'user': {

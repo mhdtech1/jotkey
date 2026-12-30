@@ -13,6 +13,7 @@ jobs:
           node-version: 22
       - run: node test/engine.test.js
       - run: node test/importer.test.js
+      - run: node test/tracking.test.js
       - name: Check manifest and build
         run: |
           node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8'))"

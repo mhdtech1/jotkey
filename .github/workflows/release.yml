@@ -30,7 +30,7 @@ jobs:
             echo "exists=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.v.outputs.exists != 'true'
-        run: node test/engine.test.js && node test/importer.test.js
+        run: node test/engine.test.js && node test/importer.test.js && node test/tracking.test.js
       - name: Build zip
         if: steps.v.outputs.exists != 'true'
         id: build

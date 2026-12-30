@@ -35,6 +35,7 @@
   const MAXCTX = 80;
 
   let snippets = [];
+  let rmas = [];
   let folders = [];
   let settings = Store.normalizeSettings({});
   let stats = Store.emptyStats();
@@ -56,7 +57,8 @@
   }
   function load() {
     try {
-      chrome.storage.local.get(['snippets', 'folders', 'settings', 'stats'], (d) => {
+      chrome.storage.local.get(['snippets', 'folders', 'settings', 'stats', 'rmas'], (d) => {
+        rmas = d.rmas || [];
         snippets = d.snippets || [];
         folders = d.folders || [];
         settings = Store.normalizeSettings(d.settings);
@@ -73,6 +75,7 @@
       if (ch.folders) folders = ch.folders.newValue || [];
       if (ch.settings) settings = Store.normalizeSettings(ch.settings.newValue);
       if (ch.stats) stats = ch.stats.newValue || Store.emptyStats();
+      if (ch.rmas) rmas = ch.rmas.newValue || [];
       if (ch.snippets || ch.folders || ch.settings) rebuild();
     });
   } catch (e) { /* ignore */ }
@@ -499,6 +502,7 @@
       for (let c = node.firstChild; c && out.length < max; c = c.nextSibling) {
         if (c.nodeType === 3) { out += c.data; continue; }
         if (c.nodeType !== 1) continue;
+        if ((c.tagName === 'INPUT' || c.tagName === 'TEXTAREA') && c.value && c.type !== 'password' && c.type !== 'hidden') out += ' ' + c.value + ' ';
         if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName)) continue;
         if (c.checkVisibility && !c.checkVisibility()) continue;
         const sr = shadowOf(c);
@@ -540,7 +544,13 @@
       clipboard = (r && r.text) || '';
     }
     const pre = {};
-    if (analysis.siteKinds && analysis.siteKinds.has('casenumber')) pre.casenumber = await detectCaseNumber();
+    if ((analysis.siteKinds && analysis.siteKinds.has('casenumber')) || analysis.rma) pre.casenumber = await detectCaseNumber();
+    // {rma: …} reads the current case's RMA: one still in progress first, then the most recently updated.
+    const T = SB.Tracking;
+    const caseRma = analysis.rma && pre.casenumber
+      ? rmas.filter((r) => r.caseNumber === pre.casenumber)
+        .sort((a, b) => (T.isOpen(b) - T.isOpen(a)) || ((b.updatedAt || 0) - (a.updatedAt || 0)))[0] || null
+      : null;
     if (analysis.siteKinds && analysis.siteKinds.has('match')) {
       const walkMatch = (nodes) => nodes.forEach((n) => {
         if (n.t === 'cmd' && n.name === 'site' && (n.pos[0] || '').toLowerCase() === 'match') {
@@ -560,7 +570,23 @@
     return {
       now: new Date(), clipboard, isHtml: prep.isHtml, fields: analysis.fields, getSnippet: getSnippetByShortcut,
       userVars: settings.userVars, site: (k, s) => siteValue(k, s, selectionText, pre),
+      rma: (field) => rmaValue(caseRma, field),
     };
+  }
+  function rmaValue(r, field) {
+    if (!r) return '';
+    const T = SB.Tracking;
+    switch (field) {
+      case 'tracking': return r.tracking;
+      case 'carrier': return T.label(r.carrier);
+      case 'link': case 'url': return T.trackingUrl(r.carrier, r.tracking);
+      case 'status': return T.statusLabel(r.status);
+      case 'rma': case 'rmanumber': return r.rmaNumber || '';
+      case 'customer': return r.customer || '';
+      case 'notes': return r.notes || '';
+      case 'case': case 'casenumber': return r.caseNumber || '';
+      default: throw new Error(`Unknown RMA field "${field}" (tracking, carrier, link, status, rma, customer, notes)`);
+    }
   }
   /** True if the form would actually show a field (fields can sit in inactive branches or be ask=yes fallbacks). */
   function formHasFields(prep, analysis, ctxBase) {
@@ -694,6 +720,19 @@
   }
 
   function handleMessage(msg, sendResponse) {
+      if (msg.type === 'scanTracking') {
+        // Tracking numbers on this page (text, field values, Lightning components, editor frames).
+        detectCaseNumber().then((caseNumber) => sendResponse({
+          caseNumber, url: location.href, title: document.title,
+          found: SB.Tracking.findInText(deepText(document.body)),
+        }), () => sendResponse({ found: [] }));
+        return true;
+      }
+      if (msg.type === 'caseInfo') {
+        detectCaseNumber().then((caseNumber) => sendResponse({ caseNumber, url: location.href }), () => sendResponse({}));
+        return true;
+      }
+      if (msg.type === 'jotkeyToast') { toast(msg.text); return; }
       if (msg.type === 'openQuickSearch') {
         if (frameHasFocus() || (window === window.top && !document.hasFocus())) openQuickSearch();
       } else if (msg.type === 'insertSnippet') {
@@ -711,7 +750,7 @@
   try {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!msg || !msg.type || !alive()) return;
-      handleMessage(msg, sendResponse);
+      return handleMessage(msg, sendResponse);
     });
   } catch (e) { /* ignore */ }
 
@@ -927,7 +966,7 @@
 
   let toastTimer = null;
   function toast(msg) {
-    if (!settings.showToasts && !/copied|click into/i.test(msg)) return;
+    if (!settings.showToasts && !/copied|click into|rma tracker/i.test(msg)) return;
     const { host, root } = createHost();
     const t = document.createElement('div');
     t.className = 'toast';

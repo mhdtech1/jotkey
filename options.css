@@ -216,3 +216,40 @@ table.tbl { width: 100%; border-collapse: collapse; background: var(--panel); bo
   .sidebar { border-right: 0; border-bottom: 1px solid var(--line); max-height: 50vh; }
   .view { padding: 16px; }
 }
+
+/* ---------------------------------------------------------------- RMA tracker */
+.nav-count { margin-left: auto; font-size: 11px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-radius: 10px; padding: 0 7px; line-height: 18px; }
+.nav-count:empty { display: none; }
+.rma-view { max-width: 1200px; }
+.rma-head { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.spacer { flex: 1; }
+.rma-form { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px 14px; padding: 16px; margin-bottom: 16px; }
+.rma-form .field input, .rma-form .field select { width: 100%; }
+.rma-form .rf-notes { grid-column: span 2; }
+.rma-form .rf-actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.rma-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.rma-bar .input { flex: 1; min-width: 200px; max-width: 360px; }
+.rma-tbl td { vertical-align: middle; }
+.rma-tbl a { text-decoration: none; }
+.rma-tbl a:hover { text-decoration: underline; }
+.rma-tbl .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.rma-in { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; max-width: 100%; }
+.rma-in:hover { border-color: var(--line-strong); }
+.rma-in:focus { border-color: var(--accent); background: var(--field-bg); outline: none; }
+.rma-notes { width: 100%; min-width: 140px; }
+.rma-case { width: 110px; }
+.rma-tbl .rma-status { font-weight: 600; }
+.rma-tbl tr.st-awaiting .rma-status { color: var(--warn-text); }
+.rma-tbl tr.st-transit .rma-status { color: var(--accent-text); }
+.rma-tbl tr.st-delivered .rma-status, .rma-tbl tr.st-received .rma-status { color: var(--ok); }
+.rma-tbl tr.st-closed { opacity: .65; }
+.small { font-size: 12px; }
+.nowrap { white-space: nowrap; }
+.rma-empty { color: var(--muted); padding: 22px; text-align: center; }
+@media (max-width: 900px) {
+  .rma-form { grid-template-columns: 1fr; }
+  .rma-form .rf-notes { grid-column: auto; }
+  .rma-tbl { display: block; overflow-x: auto; }
+}
+.rma-trk { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.rma-trk .btn { padding: 2px 8px; }

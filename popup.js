@@ -111,6 +111,44 @@
   drawSite();
   draw();
   checkPage();
+  scanPage();
+
+  // Tracking numbers on the current page (e.g. a Salesforce case), one click to add to the RMA tracker.
+  async function scanPage() {
+    if (!host) return;
+    const T = SB.Tracking;
+    const r = await Promise.race([
+      chrome.tabs.sendMessage(tab.id, { type: 'scanTracking' }, { frameId: 0 }).catch(() => null),
+      new Promise((res) => setTimeout(() => res(null), 2500)),
+    ]);
+    if (!r || !r.found || !r.found.length) return;
+    const { rmas = [] } = await chrome.storage.local.get('rmas');
+    const esc = E.escapeHtml;
+    const el = $('#rmaScan');
+    const sfCase = /(^|\.)(salesforce\.com|force\.com|salesforce-setup\.com|cloudforce\.com)$/i.test(host);
+    el.innerHTML = `<div class="rs-hd"><span>📦 Tracking numbers${r.caseNumber ? ` <span class="muted">· case ${esc(r.caseNumber)}</span>` : ' on this page'}</span><a href="#" id="rs-open">Open tracker</a></div>`;
+    for (const f of r.found.slice(0, 6)) {
+      const row = document.createElement('div');
+      row.className = 'rs-row';
+      row.innerHTML = `<span class="rs-c">${esc(f.label)}</span><span class="rs-n" title="${esc(f.number)}">${esc(f.number)}</span>`;
+      if (rmas.some((x) => x.tracking === f.number)) {
+        row.insertAdjacentHTML('beforeend', '<span class="rs-done">Tracked ✓</span>');
+      } else {
+        const b = document.createElement('button');
+        b.className = 'btn';
+        b.textContent = 'Add to RMAs';
+        b.onclick = async () => {
+          b.disabled = true;
+          await T.addRma({ tracking: f.number, carrier: f.carrier, caseNumber: r.caseNumber || '', caseUrl: sfCase ? tab.url : '' });
+          b.replaceWith(Object.assign(document.createElement('span'), { className: 'rs-done', textContent: 'Added ✓' }));
+        };
+        row.append(b);
+      }
+      el.append(row);
+    }
+    $('#rs-open').onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: chrome.runtime.getURL('options.html#rmas') }); window.close(); };
+    el.hidden = false;
+  }
   showUpdate();
 
   async function showUpdate() {
@@ -142,7 +180,7 @@
     if (!r) {
       // The page was opened before Jotkey was installed or updated: start it now.
       try {
-        await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['src/storage.js', 'src/engine.js', 'src/formui.js', 'src/content.js'] });
+        await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['src/storage.js', 'src/engine.js', 'src/formui.js', 'src/tracking.js', 'src/content.js'] });
         await new Promise((res) => setTimeout(res, 150));
         r = await ping();
       } catch (e) { r = null; }

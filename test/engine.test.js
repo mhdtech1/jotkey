@@ -63,5 +63,9 @@ t('site ask missing -> field', R('Case #{site: casenumber; ask=yes}', { site: ()
 t('site ask missing -> typed value', R('Case #{site: casenumber; ask=yes}', { site: () => '', values: { 'Case number': '00009' } }), 'Case #00009');
 t('site ask analyzed as form', E.analyze(E.prepare('{site: casenumber; ask=yes}', false).tree).hasForm, true);
 t('site no ask missing', R('Case #{site: casenumber}', { site: () => '' }), 'Case #');
+t('rma found', R('Tracking: {rma: tracking} ({rma: carrier})', { rma: (f) => ({ tracking: '1Z999AA10123456784', carrier: 'UPS' }[f] || '') }), 'Tracking: 1Z999AA10123456784 (UPS)');
+t('rma missing', R('[{rma: tracking}]', { rma: () => '' }), '[]');
+t('rma ask -> field', R('{rma: tracking; ask=yes}', { rma: () => '', mode: 'form' }).includes('data-sb-node'), true);
+t('rma ask analyzed', E.analyze(E.prepare('{rma: tracking; ask=yes}', false).tree).hasForm, true);
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
