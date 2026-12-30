@@ -25,6 +25,20 @@ From then on, updates happen on their own:
 
 Without the setup, Jotkey still checks for new releases and shows a download link in the popup.
 
+## Stuck on an old version? Force an update
+This works from any version, including ones from before automatic updates existed. It finds every Jotkey folder loaded in Chrome, installs the latest release into it (your snippets are kept), and turns on automatic updates.
+
+- **Windows:** press the Windows key, type **PowerShell**, press Enter, then paste:
+  ```powershell
+  irm https://raw.githubusercontent.com/mhdtech1/jotkey/main/updater/force-update.ps1 | iex
+  ```
+- **Mac / Linux:** open Terminal and paste:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/mhdtech1/jotkey/main/updater/force-update.sh | bash
+  ```
+
+Jotkey switches to the new version within a minute, or click reload on its card in `chrome://extensions`.
+
 ## Releasing a new version
 1. Bump `"version"` in `manifest.json` (for example `1.0.7`) and commit.
 2. Push to `main`.

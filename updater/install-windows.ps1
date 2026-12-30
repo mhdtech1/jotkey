@@ -25,18 +25,23 @@ if ($Remove) {
 
 if (-not $ExtensionId) {
   # Find Jotkey's ID: the unpacked extension whose folder is this one, in any Chrome profile.
+  # A text search, because ConvertFrom-Json in Windows PowerShell 5.1 fails on large settings files.
   $want = $Dir.TrimEnd('\').ToLowerInvariant()
   $root = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'
+  $best = [int]::MaxValue
   if (Test-Path $root) {
     foreach ($profile in Get-ChildItem $root -Directory) {
       foreach ($file in 'Secure Preferences', 'Preferences') {
         $p = Join-Path $profile.FullName $file
-        if (-not (Test-Path $p)) { continue }
-        try { $prefs = Get-Content $p -Raw | ConvertFrom-Json } catch { continue }
-        if (-not $prefs.extensions -or -not $prefs.extensions.settings) { continue }
-        foreach ($prop in $prefs.extensions.settings.PSObject.Properties) {
-          $path = $prop.Value.path
-          if ($path -and $path.TrimEnd('\').ToLowerInvariant() -eq $want) { $ExtensionId = $prop.Name }
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $text = Get-Content -LiteralPath $p -Raw
+        foreach ($m in [regex]::Matches($text, '"([a-p]{32})":\{')) {
+          $chunk = $text.Substring($m.Index, [Math]::Min(30000, $text.Length - $m.Index))
+          $pm = [regex]::Match($chunk, '"path":"((?:[^"\\]|\\.)*)"')
+          if (-not $pm.Success) { continue }
+          $path = ($pm.Groups[1].Value -replace '\\\\', '\').TrimEnd('\').ToLowerInvariant()
+          # Closest "path" after the ID wins, in case another entry has no path of its own.
+          if ($path -eq $want -and $pm.Index -lt $best) { $ExtensionId = $m.Groups[1].Value; $best = $pm.Index }
         }
       }
     }

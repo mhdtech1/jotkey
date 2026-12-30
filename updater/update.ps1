@@ -1,6 +1,9 @@
 # Downloads the latest Jotkey release from GitHub into this extension folder.
 # Jotkey notices the newer files within a minute and reloads itself.
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue' # the progress bar makes downloads very slow in Windows PowerShell
+# Windows PowerShell 5.1 often has TLS 1.2 off by default, and GitHub requires it.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $Repo = 'mhdtech1/jotkey'
 $Api = if ($env:JOTKEY_API) { $env:JOTKEY_API } else { 'https://api.github.com' }   # overridable for testing
 $Web = if ($env:JOTKEY_WEB) { $env:JOTKEY_WEB } else { 'https://github.com' }
