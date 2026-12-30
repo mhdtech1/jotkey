@@ -49,3 +49,5 @@ footer { border-top: 1px solid var(--line); }
 .rs-done { color: var(--muted); font-size: 12px; flex: none; }
 .rs-row .btn { padding: 2px 8px; font-size: 12px; flex: none; }
 .muted { color: var(--muted); font-weight: 400; }
+.up-actions { display: flex; gap: 6px; margin-top: 8px; }
+.up-actions .btn { padding: 4px 10px; font-size: 12px; }

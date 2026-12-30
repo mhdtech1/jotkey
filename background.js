@@ -36,7 +36,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   await addBuiltInSnippets();
   buildMenus();
   injectIntoOpenTabs();
-  chrome.alarms.create('update-check', { periodInMinutes: 360 });
+  chrome.alarms.create('update-check', { periodInMinutes: 60 });
   chrome.alarms.create('disk-check', { periodInMinutes: 1 });
   chrome.storage.local.remove('updateInfo').then(() => checkForUpdate());
   if (details.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('options.html#welcome') });
@@ -191,7 +191,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       findCaseNumberInTabs(msg.pattern, sender.tab && sender.tab.id).then(sendResponse, () => sendResponse({ number: '' }));
       return true;
     case 'nativeStatus':
-      native('ping').then(sendResponse);
+      native('ping').then(async (r) => {
+        const { nativeStatus: last = {} } = await chrome.storage.local.get('nativeStatus');
+        await chrome.storage.local.set({ nativeStatus: Object.assign({}, last, { missing: !!r.missing, pingedAt: Date.now() }) });
+        sendResponse(r);
+      });
       return true;
     case 'installUpdate':
       nativeUpdate('manual').then(sendResponse);
@@ -342,15 +346,21 @@ async function checkForUpdate(manual) {
     return info;
   }
 }
-// When the updater script (updater/) drops a newer version into this unpacked folder, reload onto it.
-async function checkDiskVersion() {
+// When a newer version lands in this unpacked folder, switch to it, but only while you're not using
+// the computer (no keyboard or mouse for a minute), so Jotkey never restarts in the middle of typing.
+const IDLE_SECONDS = 60;
+chrome.idle.setDetectionInterval(IDLE_SECONDS);
+async function checkDiskVersion(force) {
   if (fromStore()) return;
   try {
     const res = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
     const onDisk = (await res.json()).version;
-    if (newer(onDisk, chrome.runtime.getManifest().version)) chrome.runtime.reload();
+    if (!newer(onDisk, chrome.runtime.getManifest().version)) return;
+    const state = force ? 'idle' : await chrome.idle.queryState(IDLE_SECONDS);
+    if (state !== 'active') chrome.runtime.reload();
   } catch (e) { /* files mid-copy; try again next minute */ }
 }
+chrome.idle.onStateChanged.addListener((state) => { if (state !== 'active') checkDiskVersion(); });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'update-check') checkForUpdate();
   if (a.name === 'disk-check') checkDiskVersion();
@@ -399,12 +409,23 @@ function nativeUpdate(reason) {
     await chrome.storage.local.set({ nativeStatus: Object.assign({}, r, { at: Date.now(), reason }) });
     if (r && r.updated) {
       chrome.action.setBadgeText({ text: '' });
-      setTimeout(() => chrome.runtime.reload(), 300); // load the files that were just installed
+      // Right after Chrome starts, or when asked to, switch now; otherwise wait until you're idle.
+      setTimeout(() => checkDiskVersion(reason === 'chrome-start' || reason === 'manual'), 300);
     }
     return r;
   })().finally(() => { nativeBusy = null; });
   return nativeBusy;
 }
+
+// Notice "Updated to …" for the popup: compare with the last version that ran (doesn't rely on
+// runtime.onInstalled, which isn't always delivered).
+chrome.storage.local.get('lastRunVersion').then(async ({ lastRunVersion }) => {
+  const v = chrome.runtime.getManifest().version;
+  if (lastRunVersion === v) return;
+  const set = { lastRunVersion: v };
+  if (lastRunVersion && newer(v, lastRunVersion)) set.justUpdated = { from: lastRunVersion, to: v, at: Date.now() };
+  await chrome.storage.local.set(set);
+}).catch(() => {});
 
 // Once per browser session (session storage is wiped whenever Chrome starts), ask the helper to
 // install any new release. Doesn't depend on runtime.onStartup, which isn't always delivered.

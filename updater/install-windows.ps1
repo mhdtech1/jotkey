@@ -1,8 +1,10 @@
-# One-time setup for automatic Jotkey updates on Windows. After this, Jotkey updates itself:
-#   - every time Chrome starts (Chrome runs the updater through a native messaging host),
-#   - when you sign in to Windows, and every 6 hours.
-# Run from the Jotkey folder (Jotkey's Settings page shows this command with your ID filled in):
-#   powershell -ExecutionPolicy Bypass -File updater\install-windows.ps1 -ExtensionId <id>
+# One-time setup for automatic Jotkey updates on Windows.
+# Registers a small helper (native messaging host) that Chrome runs, with no window, when Chrome
+# starts and every hour. It downloads new releases from GitHub; Jotkey switches to them once you
+# haven't touched the keyboard or mouse for a minute.
+#
+# Easiest: Jotkey > Settings > Automatic updates gives you a command to paste into PowerShell.
+# Or, from the Jotkey folder:  powershell -ExecutionPolicy Bypass -File updater\install-windows.ps1 -ExtensionId <id>
 # To remove: add -Remove
 param([string]$ExtensionId = '', [switch]$Remove)
 $ErrorActionPreference = 'Stop'
@@ -11,28 +13,16 @@ $HostName = 'com.jotkey.updater'
 $RegKey = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
 $HostManifest = Join-Path $PSScriptRoot "$HostName.json"
 
+# Earlier versions used a scheduled task, which briefly flashed a window. Chrome runs updates now.
+Unregister-ScheduledTask -TaskName 'Jotkey updater' -Confirm:$false -ErrorAction SilentlyContinue
+
 if ($Remove) {
-  Unregister-ScheduledTask -TaskName 'Jotkey updater' -Confirm:$false -ErrorAction SilentlyContinue
   Remove-Item $RegKey -Force -ErrorAction SilentlyContinue
   Remove-Item $HostManifest -Force -ErrorAction SilentlyContinue
   Write-Output 'Jotkey auto-update removed.'
   exit 0
 }
 
-# 1. Scheduled task: at sign-in and every 6 hours.
-$script = Join-Path $PSScriptRoot 'update.ps1'
-$user = "$env:USERDOMAIN\$env:USERNAME"
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
-$triggers = @(
-  (New-ScheduledTaskTrigger -AtLogOn -User $user),
-  (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 6))
-)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries
-Register-ScheduledTask -TaskName 'Jotkey updater' -Action $action -Trigger $triggers -Settings $settings -User $user `
-  -Description 'Keeps the Jotkey Chrome extension up to date from GitHub releases.' -Force | Out-Null
-Write-Output 'Scheduled update checks: at sign-in and every 6 hours.'
-
-# 2. Native messaging host, so Jotkey can update itself whenever Chrome starts.
 if (-not $ExtensionId) {
   # Find Jotkey's ID: the unpacked extension whose folder is this one, in any Chrome profile.
   $want = $Dir.TrimEnd('\').ToLowerInvariant()
@@ -53,22 +43,22 @@ if (-not $ExtensionId) {
   }
 }
 if ($ExtensionId -notmatch '^[a-p]{32}$') {
-  Write-Output ''
-  Write-Output "Couldn't find Jotkey's extension ID, so updating when Chrome starts isn't set up yet."
-  Write-Output 'Open Jotkey > Settings > Automatic updates and run the command shown there.'
-} else {
-  $json = @{
-    name = $HostName
-    description = 'Jotkey updater'
-    path = (Join-Path $PSScriptRoot 'native-host.bat')
-    type = 'stdio'
-    allowed_origins = @("chrome-extension://$ExtensionId/")
-  } | ConvertTo-Json
-  [IO.File]::WriteAllText($HostManifest, $json, (New-Object Text.UTF8Encoding $false))
-  New-Item -Path $RegKey -Force | Out-Null
-  Set-Item -Path $RegKey -Value $HostManifest
-  Write-Output 'Jotkey will also update itself every time Chrome starts.'
+  Write-Output "Couldn't find Jotkey's extension ID."
+  Write-Output 'Open Jotkey > Settings > Automatic updates and use the command shown there.'
+  exit 1
 }
 
+$json = @{
+  name = $HostName
+  description = 'Jotkey updater'
+  path = (Join-Path $PSScriptRoot 'native-host.bat')
+  type = 'stdio'
+  allowed_origins = @("chrome-extension://$ExtensionId/")
+} | ConvertTo-Json
+[IO.File]::WriteAllText($HostManifest, $json, (New-Object Text.UTF8Encoding $false))
+New-Item -Path $RegKey -Force | Out-Null
+Set-Item -Path $RegKey -Value $HostManifest
+
+Write-Output 'Done! Jotkey will now keep itself up to date.'
 Write-Output 'Checking for an update now...'
-& $script
+& (Join-Path $PSScriptRoot 'update.ps1')

@@ -63,5 +63,28 @@
     return false;
   }
 
-  SB.Store = { DEFAULT_SETTINGS, uid, emptyStats, normalizeSettings, loadAll, isExcluded };
+  /**
+   * One-line command that sets up automatic updates from anywhere: it finds the Jotkey folder from
+   * Chrome's own record of the unpacked extension (by ID), then runs that folder's installer.
+   */
+  function setupCommand(id, os) {
+    if (!/^[a-p]{32}$/.test(id)) throw new Error('Bad extension ID');
+    if (os === 'windows') {
+      return "$id='" + id + "'; $dir=$null; " +
+        "foreach ($p in Get-ChildItem \"$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\*\\*Preferences\" -ErrorAction SilentlyContinue) { " +
+        "$m=[regex]::Match((Get-Content -LiteralPath $p.FullName -Raw), '\"'+$id+'\":\\{.*?\"path\":\"((?:[^\"\\\\]|\\\\.)*)\"', 'Singleline'); " +
+        "if (-not $dir -and $m.Success) { $dir=$m.Groups[1].Value -replace '\\\\\\\\','\\' } }; " +
+        "if ($dir) { powershell -NoProfile -ExecutionPolicy Bypass -File \"$dir\\updater\\install-windows.ps1\" -ExtensionId $id } " +
+        "else { 'Could not find the Jotkey folder. Reload Jotkey in chrome://extensions, then try again.' }";
+    }
+    return "bash -c 'id=" + id + "; for f in \"$HOME/Library/Application Support/Google/Chrome\"/*/*Preferences " +
+      "\"$HOME/.config/google-chrome\"/*/*Preferences \"$HOME/.config/chromium\"/*/*Preferences; do " +
+      "[ -f \"$f\" ] || continue; d=$(perl -0777 -ne \"print \\$1 if /\\\"$id\\\":\\{.*?\\\"path\\\":\\\"([^\\\"]+)\\\"/s\" \"$f\"); " +
+      "[ -n \"$d\" ] && break; done; " +
+      "if [ -n \"$d\" ]; then bash \"$d/updater/install-mac-linux.sh\" \"$id\"; " +
+      "else echo \"Could not find the Jotkey folder. Reload Jotkey in chrome://extensions, then try again.\"; fi'";
+  }
+
+  SB.Store = { DEFAULT_SETTINGS, uid, emptyStats, normalizeSettings, loadAll, isExcluded, setupCommand };
+  if (typeof module !== 'undefined' && module.exports) module.exports = SB.Store;
 })();

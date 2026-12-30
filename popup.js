@@ -152,11 +152,36 @@
   showUpdate();
 
   async function showUpdate() {
-    const { updateInfo: u } = await chrome.storage.local.get('updateInfo');
-    if (!u || !u.available) return;
+    const esc = E.escapeHtml;
     const el = $('#update');
-    el.innerHTML = `<b>Jotkey ${E.escapeHtml(u.latest)} is out</b> (you have ${E.escapeHtml(u.current)}). <a href="${E.escapeHtml(u.zip)}" target="_blank">Download</a> · <a href="${E.escapeHtml(u.page)}" target="_blank">What's new</a><br>Unzip it over your Jotkey folder and it reloads within a minute. Run the auto-updater in the <code>updater</code> folder once to skip this step for good.`;
-    el.hidden = false;
+    if (chrome.runtime.getManifest().update_url) return; // Chrome Web Store installs update themselves
+    const { updateInfo: u, justUpdated: j, nativeStatus: ns, autoUpdateNudgeHidden = 0 } =
+      await chrome.storage.local.get(['updateInfo', 'justUpdated', 'nativeStatus', 'autoUpdateNudgeHidden']);
+    // 1. Just updated: say so once.
+    if (j && !j.seen && Date.now() - j.at < 3 * 864e5) {
+      el.innerHTML = `✓ <b>Jotkey updated to ${esc(j.to)}</b> <a href="https://github.com/mhdtech1/jotkey/releases/tag/v${esc(j.to)}" target="_blank">What's new</a>`;
+      el.hidden = false;
+      chrome.storage.local.set({ justUpdated: Object.assign({}, j, { seen: true }) });
+      return;
+    }
+    const autoOn = ns && ns.missing === false;
+    if (autoOn) return; // updates install themselves; nothing for you to do
+    // 2. Not set up: nudge (hidden for two weeks after "Not now").
+    if (ns && ns.missing && Date.now() - autoUpdateNudgeHidden > 14 * 864e5) {
+      el.innerHTML = `<b>Keep Jotkey up to date automatically</b><br>One-time, 30-second setup.
+        <div class="up-actions"><button class="btn primary" id="up-setup">Set up</button><button class="btn" id="up-later">Not now</button></div>`;
+      el.hidden = false;
+      $('#up-setup').onclick = () => { chrome.tabs.create({ url: chrome.runtime.getURL('options.html#autoupdate') }); window.close(); };
+      $('#up-later').onclick = () => { chrome.storage.local.set({ autoUpdateNudgeHidden: Date.now() }); el.hidden = true; };
+      return;
+    }
+    // 3. A new version is out and has to be installed by hand.
+    if (u && u.available) {
+      el.innerHTML = `<b>Jotkey ${esc(u.latest)} is out</b> (you have ${esc(u.current)}). <a href="${esc(u.zip)}" target="_blank">Download</a> · <a href="${esc(u.page)}" target="_blank">What's new</a><br>
+        Or <a href="#" id="up-setup2">set up automatic updates</a> and never do this by hand again.`;
+      el.hidden = false;
+      $('#up-setup2').onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: chrome.runtime.getURL('options.html#autoupdate') }); window.close(); };
+    }
   }
 
   // Tell the user whether shortcuts will expand on this tab, and if not, why.

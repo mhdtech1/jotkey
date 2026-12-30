@@ -719,40 +719,51 @@
       show('empty');
     };
   }
+  let auPoll = null;
   async function drawAutoUpdate() {
     const st = $('#auStatus'), box = $('#auSetup');
+    clearInterval(auPoll);
     if (!st) return;
     if (chrome.runtime.getManifest().update_url) { st.textContent = 'Installed from the Chrome Web Store, which keeps it up to date.'; return; }
     const r = await chrome.runtime.sendMessage({ type: 'nativeStatus' });
     const { nativeStatus: last } = await chrome.storage.local.get('nativeStatus');
     if (r && !r.missing) {
+      box.hidden = true;
       const lastRun = last && last.at ? ` Last check ${fmtTime(last.at)}${last.ok === false ? ' failed: ' + esc(last.error || '') : last.updated ? ` (updated to ${esc(last.to)})` : ''}.` : '';
-      st.innerHTML = `<b>On.</b> Jotkey updates itself every time Chrome starts, when you sign in, and every 6 hours.${lastRun}
+      st.innerHTML = `<b>On ✓</b> Jotkey checks for updates when Chrome starts and every hour, installs them in the background, and switches over while you're away from the keyboard.${lastRun}
         <div class="row" style="margin-top:8px"><button class="btn small" id="au-now">Update now</button><span class="muted" id="au-msg"></span></div>`;
       $('#au-now').onclick = async () => {
         $('#au-msg').textContent = 'Checking GitHub…';
         const u = await chrome.runtime.sendMessage({ type: 'installUpdate' });
         if (!u || u.ok === false) $('#au-msg').textContent = 'Update failed: ' + ((u && (u.error || u.log)) || 'unknown error');
-        else if (u.updated) $('#au-msg').textContent = `Updated to ${u.to}. Reloading…`;
+        else if (u.updated) $('#au-msg').textContent = `Updated to ${u.to}. Restarting Jotkey…`;
         else $('#au-msg').textContent = `You're on the latest version (${u.to || u.from}).`;
       };
       return;
     }
-    const id = chrome.runtime.id;
     const win = /Windows/i.test(navigator.userAgent);
-    const cmd = win
-      ? `powershell -ExecutionPolicy Bypass -File updater\\install-windows.ps1 -ExtensionId ${id}`
-      : `bash updater/install-mac-linux.sh ${id}`;
-    const how = win
-      ? 'Open your Jotkey folder in File Explorer, click the address bar, type <code>powershell</code> and press Enter. Then paste this and press Enter:'
-      : 'Open Terminal, type <code>cd </code> (with a space), drag your Jotkey folder into the window and press Enter. Then paste this and press Enter:';
-    st.innerHTML = '<b>Not set up.</b> One-time setup makes Jotkey update itself every time Chrome starts, when you sign in, and every 6 hours.';
+    const mac = /Mac/i.test(navigator.userAgent);
+    const cmd = Store.setupCommand(chrome.runtime.id, win ? 'windows' : 'mac');
+    const steps = win
+      ? '<li>Click <b>Copy command</b>.</li><li>Press the <kbd>⊞ Windows</kbd> key, type <b>PowerShell</b> and press <kbd>Enter</kbd>.</li><li>Paste with <kbd>Ctrl+V</kbd> (or right-click), then press <kbd>Enter</kbd>.</li>'
+      : `<li>Click <b>Copy command</b>.</li><li>${mac ? 'Press <kbd>⌘ Space</kbd>, type <b>Terminal</b> and press <kbd>Enter</kbd>' : 'Open a terminal'}.</li><li>Paste with <kbd>${mac ? '⌘' : 'Ctrl+Shift+'}V</kbd> and press <kbd>Enter</kbd>.</li>`;
+    st.innerHTML = '<b>Not set up yet.</b> A one-time, 30-second setup lets Jotkey keep itself up to date: it installs new versions in the background and switches over while you’re away from the keyboard.';
     box.hidden = false;
-    box.innerHTML = `<p class="desc" style="margin:8px 0 6px">${how}</p>
-      <div class="row"><code class="mono" id="au-cmd" style="padding:8px 10px;flex:1;min-width:0;overflow-wrap:anywhere"></code><button class="btn small" id="au-copy">Copy</button></div>
-      <p class="desc" style="margin:8px 0 0">The Jotkey folder is the one shown as <b>Loaded from</b> under Details on Jotkey's card in <code>chrome://extensions</code>. Come back here afterwards; this should say <b>On</b>.</p>`;
+    box.innerHTML = `<ol class="au-steps">${steps}</ol>
+      <div class="row"><button class="btn primary" id="au-copy">Copy command</button><span class="muted small" id="au-wait"></span></div>
+      <details class="au-show"><summary class="muted small">Show the command</summary><code class="mono" id="au-cmd"></code></details>`;
     $('#au-cmd').textContent = cmd;
-    $('#au-copy').onclick = async () => { await navigator.clipboard.writeText(cmd); toast('Command copied'); };
+    $('#au-copy').onclick = async () => {
+      await navigator.clipboard.writeText(cmd);
+      toast('Command copied');
+      $('#au-wait').textContent = 'Waiting for setup to finish… this page will update by itself.';
+    };
+    // Flip to "On" as soon as the setup has run, without a refresh.
+    auPoll = setInterval(async () => {
+      if (!document.body.contains(st)) { clearInterval(auPoll); return; }
+      const p = await chrome.runtime.sendMessage({ type: 'nativeStatus' });
+      if (p && !p.missing) { clearInterval(auPoll); toast('Automatic updates are on'); drawAutoUpdate(); }
+    }, 3000);
   }
   function renderSyncStatus(st) {
     const el = $('#syncStatus');
@@ -1134,6 +1145,10 @@
     else if (h.startsWith('s=') && S.snippets.find((s) => s.id === h.slice(2))) openSnippet(h.slice(2));
     else if (h.startsWith('f=') && S.folders.find((f) => f.id === h.slice(2))) { S.folderId = h.slice(2); show('folder'); }
     else if (['settings', 'stats', 'io', 'help', 'rmas'].includes(h)) show(h);
+    else if (h === 'autoupdate') {
+      show('settings');
+      setTimeout(() => { const el = $('#auStatus'); if (el) el.closest('.set-row').scrollIntoView({ block: 'center' }); }, 300);
+    }
     else show('empty');
   }
   init();

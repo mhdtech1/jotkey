@@ -253,3 +253,7 @@ table.tbl { width: 100%; border-collapse: collapse; background: var(--panel); bo
 }
 .rma-trk { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .rma-trk .btn { padding: 2px 8px; }
+.au-steps { margin: 10px 0 12px; padding-left: 20px; line-height: 1.9; }
+.au-show { margin-top: 10px; }
+.au-show summary { cursor: pointer; }
+.au-show code { display: block; margin-top: 6px; padding: 8px 10px; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 11.5px; }
